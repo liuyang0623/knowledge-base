@@ -13,6 +13,7 @@ import { commentsRoutes } from "./routes/comments.js";
 import { searchRoutes } from "./routes/search.js";
 import { homeRoutes } from "./routes/home.js";
 import { profileRoutes } from "./routes/profile.js";
+import { pushRoutes } from "./routes/push.js";
 import { notificationsRoutes } from "./routes/notifications.js";
 import { filesRoutes } from "./routes/files.js";
 import { AppError, errorBody } from "./lib/errors.js";
@@ -64,6 +65,7 @@ export async function buildServer() {
   await app.register(searchRoutes, { prefix: API_PREFIX });
   await app.register(homeRoutes, { prefix: API_PREFIX });
   await app.register(profileRoutes, { prefix: API_PREFIX });
+  await app.register(pushRoutes, { prefix: API_PREFIX });
   await app.register(notificationsRoutes, { prefix: API_PREFIX });
   await app.register(filesRoutes, { prefix: API_PREFIX });
 

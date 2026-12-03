@@ -5,7 +5,7 @@ import type {
   PublicNotificationPreferences,
 } from "@kb/shared";
 import { notificationPayloadSchema } from "@kb/shared";
-import { safeEnqueueNotificationEmail } from "./notification-email.js";
+import { fanOutNotification } from "./notification-fanout.js";
 import { prisma } from "./prisma.js";
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: PublicNotificationPreferences = {
@@ -37,7 +37,8 @@ export type CreateNotificationInput = {
 
 /**
  * Persist an in-app notification (sync insert).
- * After success, may enqueue email fan-out (T-82); never sync-calls SMTP.
+ * After success, fans out to email (T-82) and push (T-110) queues; never calls SMTP or
+ * push services synchronously.
  */
 export async function createNotification(
   input: CreateNotificationInput,
@@ -55,7 +56,7 @@ export async function createNotification(
     },
   });
 
-  await safeEnqueueNotificationEmail(row.id, row.userId, row.type, log);
+  await fanOutNotification(row, log);
   return row;
 }
 

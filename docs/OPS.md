@@ -29,6 +29,7 @@
 | API | `API_HOST` `API_PORT` `CORS_ORIGIN` `WEB_ORIGIN` | 回调与 CORS |
 | Session | `SESSION_SECRET` `SESSION_COOKIE_NAME` `SESSION_TTL_DAYS` `COOKIE_SECURE` `COOKIE_DOMAIN` | 生产必须换 `SESSION_SECRET`；`COOKIE_SECURE=true`；`COOKIE_DOMAIN` 仅共父域时设置 |
 | 邮件 | `AUTH_EMAIL_DRIVER` `SMTP_*` | 本地可用 `log`；生产 `smtp` |
+| Web Push | `VAPID_PUBLIC_KEY` `VAPID_PRIVATE_KEY` `VAPID_SUBJECT` `NOTIFICATION_PUSH_DISABLED` | T-110；`npx web-push generate-vapid-keys` 生成；留空则浏览器通知不可用；公钥经 `GET /push/config` 下发，换密钥无需重建 Web |
 | GitHub | `GITHUB_CLIENT_ID` `GITHUB_CLIENT_SECRET` `GITHUB_CALLBACK_URL` | 空则 OAuth 返回 503；壳内非 localhost Web 源优先用邮箱密码登录（见 §1.4） |
 | 对象存储 | `S3_*`（含 `S3_MAX_UPLOAD_BYTES`、TTL） | **T-40 上传必填**；缺省或不可达 → API `503 STORAGE_UNAVAILABLE` |
 | Web | `NEXT_PUBLIC_API_URL` | **开发期必须留空**，走 Next rewrite 同源 `/api`（三端 Cookie 基线） |
@@ -62,6 +63,8 @@ pnpm dev    # 仅 Web :3000 + API :4000
 
 # 另开终端：通知邮件工人（需 Redis；本地 AUTH_EMAIL_DRIVER=log 即可）
 pnpm dev:worker:notification-email
+# 另开终端：浏览器推送工人（T-110；需 Redis 与 VAPID_*）
+pnpm dev:worker:notification-push
 
 # 另开终端：桌面壳（需 Rust；默认加载 http://localhost:3000）
 pnpm dev:desktop
@@ -150,6 +153,8 @@ CORS_ORIGIN=http://localhost:3000,http://127.0.0.1:3000,http://10.0.2.2:3000
 已知限制：各端 Cookie jar 不共享；非 localhost Web 源上 GitHub OAuth 可能丢 Cookie。
 
 邮件工人说明：API 进程只入队；工人 `worker:notification-email` 消费并调用 `sendMail`。生产用 `pnpm --filter @kb/api start:worker:notification-email`（先 build）。测试可设 `NOTIFICATION_EMAIL_DISABLED=1` 跳过入队。
+
+推送工人说明（T-110）：API 只把 `mention` / `comment_reply` 入队 `notification-push`（偏好 `webPush` 开且有可用设备时）；工人 `worker:notification-push` 发送前重读偏好与设备，404/410 停用设备，429/5xx/网络错误由 BullMQ 重试（已 `sent` 的设备跳过）。生产用 `pnpm --filter @kb/api start:worker:notification-push`（先 build）。Web Push 需要安全上下文：生产必须 HTTPS；本地 `http://localhost` 在 Chrome / Edge / Firefox 可直接测试，Safari 需 `next dev --experimental-https`。测试可设 `NOTIFICATION_PUSH_DISABLED=1` 跳过入队。
 
 健康检查：
 
@@ -273,6 +278,7 @@ pnpm s3:ensure-bucket   # 确保 S3_BUCKET 存在（pnpm start 默认会跑）
 - [ ] `DATABASE_URL` 指向托管 PG；定时备份已开  
 - [ ] CI required checks 开启（见 CI_GITHUB.md）  
 - [ ] 反向代理 HTTPS（Caddy / Nginx）  
+- [ ] 需要浏览器通知时：生产 `VAPID_*` 已配置（与开发不同的密钥），推送工人已部署  
 - [ ] 生产 Cookie：共父域设 `COOKIE_DOMAIN`，或同域网关反代 `/api`（见 §1.4）  
 - [ ] `CORS_ORIGIN` 仅列出真实 Web 源；勿 `*` 配 credentials  
 
@@ -282,6 +288,7 @@ pnpm s3:ensure-bucket   # 确保 S3_BUCKET 存在（pnpm start 默认会跑）
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v0.6 | 2026-12-03 | T-110：Web Push 环境变量、推送工人、HTTPS 要求 |
 | v0.5 | 2026-12-01 | T-132：演示 `pnpm demo` + 种子 |
 | v0.4 | 2026-12-01 | T-130：链到 SECURITY |
 | v0.3 | 2026-12-01 | T-133：链到 MVP_ACCEPTANCE |

@@ -291,7 +291,7 @@ Web 管理：`/spaces/[id]/pages` 列表/新建/发布切换/软删（ConfirmDia
 
 - 表：`notification_preferences`（已有；`userId` PK）
 - `GET /notifications/preferences` → `{ preferences: { inApp, email, webPush, appPush } }`；无行时合成默认 `inApp/email=true`，push=false（不强制 insert）
-- `PATCH /notifications/preferences` `{ email?, inApp? }` upsert；`inApp:false` → 400 `IN_APP_REQUIRED`；响应 `inApp` 恒为 true；push 字段本变更不写
+- `PATCH /notifications/preferences` `{ email?, inApp? }` upsert；`inApp:false` → 400 `IN_APP_REQUIRED`；响应 `inApp` 恒为 true；T-110 起也接受 `webPush?`（见 4.9c），`appPush` 仍不写
 - Web：`/settings/notifications`；入口在桌面/移动头像下拉 `UserMenu`；邮件开关即时 PATCH + toast
 - 邮件工人读 `email`（空行当 true）
 
@@ -302,6 +302,19 @@ Web 管理：`/spaces/[id]/pages` 列表/新建/发布切换/软删（ConfirmDia
 - 工人：`pnpm --filter @kb/api worker:notification-email`（生产 `start:worker:notification-email`）；消费 → `sendMail`（`AUTH_EMAIL_DRIVER=log|smtp`）；attempts=5 + 指数退避
 - 正文：title + 截断 body + `WEB_ORIGIN` 深链；不贴全文
 - 测试开关：`NOTIFICATION_EMAIL_DISABLED=1` 跳过入队
+### 4.9c 浏览器通知 Web Push（T-110 / `notification-web-push`）
+- 表：`push_devices`（`userId`、`sessionId` 级联、`platform=web`、`provider=webpush`、`token`=订阅 endpoint、`keys`、`disabledAt`；`(provider, token)` 唯一）；`notification_deliveries`（每通知每设备一行：`channel=web_push`、`status=sent|skipped|failed`、`reason`、`attempts`）。T-200/T-201 App Push 复用两表
+- API（需登录，仅本人）：
+  - `GET /push/config` → `{ webPush: { vapidPublicKey } | null }`（未配置 VAPID 为 null）
+  - `POST /push/devices` `{ platform:"web", provider:"webpush", token, keys:{p256dh,auth} }` → 201 `{ device }`；按 `(provider, token)` upsert，同订阅换账号改绑到当前用户与会话
+  - `GET /push/devices` → `{ devices }`；`DELETE /push/devices/:id` → 204；他人或不存在 → 404
+  - 响应**从不**返回 `token` / `keys`
+- endpoint 校验（`@kb/shared` `isAllowedPushEndpoint`）：仅 https、无端口与账号密码；主机 ∈ `fcm.googleapis.com`、`updates.push.services.mozilla.com`、`web.push.apple.com` 或 `*.notify.windows.com`
+- 偏好 `webPush`：用户级总开关（无行=false）；`PATCH /notifications/preferences` 接受 `webPush`
+- 扇出：`createNotification` → `fanOutNotification`（邮件 4.9b + 推送）；推送门控 = 未设 `NOTIFICATION_PUSH_DISABLED` ∧ type ∈ `{mention, comment_reply}` ∧ VAPID 已配置 ∧ `webPush` ∧ 有可用设备；入队 BullMQ `notification-push`（`jobId=push-<id>`），失败只打日志
+- 工人：`worker:notification-push`；发送前重读偏好与设备；会话已过期 → 删除设备记 `skipped/session_expired`；404/410 → 停用设备记 `skipped/invalid_subscription`；429/5xx/网络 → 抛错由 BullMQ 重试，重试时跳过已 `sent` 设备；其他 4xx → `failed` 不重试
+- 内容：`{ title, body:「页面标题≤40」+摘要≤60, href: notificationDeepLink, tag: page:{pageId} }`
+- Web：`public/sw.js`（`push` / `notificationclick` 同源校验 / `pushsubscriptionchange` 重新注册；无 fetch 拦截）；`/settings/notifications`「浏览器通知」开关 +「在此浏览器开启」；Capacitor 壳、无 Push API、权限 denied、未配置时显示原因并禁用
 
 ### 4.10 整页评论（T-90 / `page-comments`）
 
@@ -479,5 +492,6 @@ viewer → editable=false，不发起 autosave（API 仍 403）
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v0.3 | 2026-12-03 | T-110：§4.9c Web Push（设备表、投递记录、推送工人、Service Worker） |
 | v0.2 | 2026-12-01 | T-124：三端 Cookie 矩阵与生产共域/网关 closure |
 | v0.1 | 2026-11-25 | 初稿：对齐 monorepo、Prisma、已落地 auth、规划 API 与序列；补 Phase 0 T-01 |

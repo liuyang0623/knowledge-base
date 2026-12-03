@@ -29,6 +29,9 @@ import type {
   UpdateProfileInput,
   AvatarPresignInput,
   AvatarPresignResult,
+  PushConfig,
+  PublicPushDevice,
+  RegisterPushDeviceInput,
   UpdateNotificationPreferencesInput,
   UpdatePageInput,
   MovePageInput,
@@ -273,6 +276,16 @@ export function createApiClient(options: ApiClientOptions) {
       request<{ updated: number }>("/notifications/read-all", {
         method: "POST",
       }),
+    /** Web Push (T-110). */
+    getPushConfig: () => request<PushConfig>("/push/config"),
+    registerPushDevice: (body: RegisterPushDeviceInput) =>
+      request<{ device: PublicPushDevice }>("/push/devices", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    listPushDevices: () => request<{ devices: PublicPushDevice[] }>("/push/devices"),
+    deletePushDevice: (deviceId: string) =>
+      request<void>(`/push/devices/${deviceId}`, { method: "DELETE" }),
     getNotificationPreferences: () =>
       request<{ preferences: PublicNotificationPreferences }>(
         "/notifications/preferences",

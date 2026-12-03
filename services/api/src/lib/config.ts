@@ -32,6 +32,17 @@ export const config = {
   get notificationEmailDisabled() {
     return process.env.NOTIFICATION_EMAIL_DISABLED === "1";
   },
+  /** When true, skip push queue enqueue (T-110). */
+  get notificationPushDisabled() {
+    return process.env.NOTIFICATION_PUSH_DISABLED === "1";
+  },
+  /** Web Push VAPID keys (T-110). Unset → browser notifications unavailable. */
+  get vapid() {
+    const publicKey = process.env.VAPID_PUBLIC_KEY ?? "";
+    const privateKey = process.env.VAPID_PRIVATE_KEY ?? "";
+    const subject = process.env.VAPID_SUBJECT ?? "mailto:noreply@localhost";
+    return { configured: Boolean(publicKey && privateKey), publicKey, privateKey, subject };
+  },
   get authEmailDriver() {
     const driver = (process.env.AUTH_EMAIL_DRIVER ?? "log") as "log" | "smtp";
     return driver;

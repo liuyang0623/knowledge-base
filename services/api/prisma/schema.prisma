@@ -47,6 +47,7 @@ model User {
   notifications     Notification[]
   notificationPrefs NotificationPreference?
   uploadedFiles     FileObject[]
+  pushDevices       PushDevice[]
 
   @@map("users")
 }
@@ -88,7 +89,9 @@ model Session {
   expiresAt DateTime @map("expires_at")
   createdAt DateTime @default(now()) @map("created_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Push devices registered under this session; deleted with it (logout stops push, T-110).
+  pushDevices PushDevice[]
 
   @@index([userId])
   @@map("sessions")
@@ -235,10 +238,61 @@ model Notification {
   readAt    DateTime? @map("read_at")
   createdAt DateTime  @default(now()) @map("created_at")
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
 
   @@index([userId, readAt])
   @@map("notifications")
+}
+
+/// Browser / app push subscription, bound to the login session that registered it (T-110).
+model PushDevice {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  sessionId  String    @map("session_id") @db.Uuid
+  /// web (T-200+: ios | android)
+  platform   String
+  /// webpush (T-201+: apns | fcm | ...)
+  provider   String
+  /// Web Push: subscription endpoint. Never returned by the API.
+  token      String
+  /// Web Push: { p256dh, auth }. Never returned by the API.
+  keys       Json?
+  userAgent  String?   @map("user_agent")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  lastSeenAt DateTime  @default(now()) @map("last_seen_at")
+  /// Set when the push service reports the subscription gone (404/410).
+  disabledAt DateTime? @map("disabled_at")
+
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session    Session                @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
+
+  @@unique([provider, token])
+  @@index([userId])
+  @@map("push_devices")
+}
+
+/// One row per device per notification for push channels (T-110).
+model NotificationDelivery {
+  id             String   @id @default(uuid()) @db.Uuid
+  notificationId String   @map("notification_id") @db.Uuid
+  /// web_push (later: app_push, email)
+  channel        String
+  deviceId       String?  @map("device_id") @db.Uuid
+  /// sent | skipped | failed
+  status         String
+  /// invalid_subscription | session_expired | error:<code>
+  reason         String?
+  attempts       Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  device       PushDevice?  @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@index([notificationId])
+  @@index([channel, status, createdAt])
+  @@map("notification_deliveries")
 }
 
 model NotificationPreference {
