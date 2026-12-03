@@ -66,6 +66,23 @@ export type SearchHit = {
   title: string;
   parentId: string | null;
   updatedAt: string;
+  /** Plain-text excerpt around the first body match (T-62); null for title-only hits. */
+  snippet: string | null;
+};
+
+/** Page entry on the workspace home (T-25). `at` = the activity time for that list. */
+export type HomePageItem = {
+  id: string;
+  title: string;
+  spaceId: string;
+  spaceName: string;
+  at: string;
+};
+
+/** `GET /home` (T-25). */
+export type HomeFeed = {
+  recentPages: HomePageItem[];
+  commentedPages: HomePageItem[];
 };
 
 /** In-app notification (T-80). */
@@ -92,6 +109,8 @@ export type CommentAuthor = {
   id: string;
   displayName: string;
   email: string;
+  /** Same rule as `PublicUser.avatarUrl` (T-13). */
+  avatarUrl: string | null;
 };
 
 /** Mention summary on a comment (T-91). */
@@ -110,6 +129,16 @@ export type PublicComment = {
   updatedAt: string;
   author: CommentAuthor;
   mentions: CommentMentionSummary[];
+  /** Thread resolution (T-94); always null on replies. */
+  resolvedAt: string | null;
+  /** Null when unresolved or the resolver's account was deleted. */
+  resolvedBy: CommentResolver | null;
+};
+
+/** Who resolved a comment thread (T-94). */
+export type CommentResolver = {
+  id: string;
+  displayName: string;
 };
 
 /** Root comment with one-level replies. */
@@ -121,6 +150,8 @@ export type CommentThread = PublicComment & {
 export type PageVersionAuthor = {
   id: string;
   displayName: string;
+  /** Same rule as `PublicUser.avatarUrl`; null for unknown authors (T-13). */
+  avatarUrl: string | null;
 };
 
 /** Version list item without full body (T-101). */
@@ -128,6 +159,8 @@ export type PageVersionSummary = {
   id: string;
   title: string;
   createdAt: string;
+  /** Last content write; later than `createdAt` when edits were merged (T-103). */
+  updatedAt: string;
   createdBy: PageVersionAuthor;
 };
 

@@ -109,6 +109,11 @@ function SpacePagesInner() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PageSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
+  /** Inbound link count for the page pending delete (T-53); null = unknown / lookup failed. */
+  const [deleteBacklinks, setDeleteBacklinks] = useState<{
+    pageId: string;
+    count: number;
+  } | null>(null);
 
   const editable = canEdit(myRole);
   const treeRows = useMemo(() => buildPageTreeRows(pages), [pages]);
@@ -174,6 +179,28 @@ function SpacePagesInner() {
       setBusyId(null);
     }
   }
+
+  async function openDelete(page: PageSummary) {
+    setDeleteTarget(page);
+    setDeleteBacklinks(null);
+    try {
+      const res = await api.listBacklinks(page.id);
+      setDeleteBacklinks({ pageId: page.id, count: res.backlinks.length });
+    } catch {
+      // Fall back to the default copy; lookup failure must not block delete.
+    }
+  }
+
+  const deleteDescription = (() => {
+    const base = `确认软删「${deleteTarget?.title ?? ""}」？有子页面时无法删除。`;
+    const count =
+      deleteTarget && deleteBacklinks?.pageId === deleteTarget.id
+        ? deleteBacklinks.count
+        : 0;
+    return count > 0
+      ? `${base}${count} 个页面链接到此页，删除后这些链接将显示为断链。`
+      : base;
+  })();
 
   async function confirmDelete() {
     if (!deleteTarget) return;
@@ -311,7 +338,7 @@ function SpacePagesInner() {
                         size="sm"
                         variant="ghost"
                         disabled={busy}
-                        onClick={() => setDeleteTarget(page)}
+                        onClick={() => void openDelete(page)}
                       >
                         删除
                       </Button>
@@ -327,7 +354,7 @@ function SpacePagesInner() {
       <ConfirmDialog
         open={deleteTarget !== null}
         title="删除页面？"
-        description={`确认软删「${deleteTarget?.title ?? ""}」？有子页面时无法删除。`}
+        description={deleteDescription}
         confirmLabel="删除"
         destructive
         pending={deleting}

@@ -215,6 +215,20 @@ gunzip -c backups/knowledge_base_YYYYMMDD_HHMMSS.sql.gz \
 
 （容器名以 `docker ps` 为准。）
 
+### 4.3 页面版本存量清理（T-103）
+
+新写入会自动只保留每页最近 50 个版本；T-103 之前已超限的页面用下面的命令清理。**删除不可恢复，先备份。**
+
+```bash
+./scripts/backup-postgres.sh                      # 1. 备份
+pnpm --filter @kb/api versions:prune              # 2. 演练：列出超限页面与将删除数量，不改数据
+pnpm --filter @kb/api versions:prune --apply      # 3. 确认后执行删除
+```
+
+- 只删每页第 51 个及更早的版本（这些版本在版本列表中本就不可见）
+- 每页在独立事务中执行；中途失败不影响已完成的页面，可重跑
+- 迁移 `page_version_retention` 的注意事项：`prisma migrate dev` 生成新迁移时会误提议删除 `pages_search_text_trgm_idx`，必须手动删掉该句
+
 ---
 
 ## 5. 日志与观测（MVP）

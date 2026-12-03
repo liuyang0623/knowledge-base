@@ -35,6 +35,13 @@ export type WorkspaceValue = {
   loading: boolean;
   creating: boolean;
   selectPage: (pageId: string) => void;
+  /** Move a page under `parentId` (null = root) at `index` (omit = append). */
+  movePage: (
+    pageId: string,
+    parentId: string | null,
+    index?: number,
+  ) => Promise<void>;
+  moving: boolean;
   createRootPage: (title: string) => Promise<void>;
   /** Merge local fields after autosave without full reload. */
   applyLocalPagePatch: (patch: {
@@ -83,6 +90,7 @@ export function WorkspaceProvider({ spaceId, children }: WorkspaceProviderProps)
   const [activePage, setActivePage] = useState<PageDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [editorEpoch, setEditorEpoch] = useState(0);
 
   const canEdit = role === "admin" || role === "editor";
@@ -263,6 +271,25 @@ export function WorkspaceProvider({ spaceId, children }: WorkspaceProviderProps)
     [loadList, spaceId, syncUrl],
   );
 
+  const movePage = useCallback(
+    async (pageId: string, parentId: string | null, index?: number) => {
+      setMoving(true);
+      try {
+        await api.movePage(pageId, { parentId, ...(index !== undefined ? { index } : {}) });
+        setPages(await loadList());
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 403) {
+          toast.error("没有编辑权限（需要 editor 或 admin）");
+        } else {
+          toast.error(err instanceof ApiError ? err.message : "移动失败");
+        }
+        throw err;
+      } finally {
+        setMoving(false);
+      }
+    },
+    [loadList],
+  );
   const applyLocalPagePatch = useCallback(
     (patch: { title?: string; contentJson?: unknown }) => {
       setActivePage((prev) => {
@@ -318,6 +345,8 @@ export function WorkspaceProvider({ spaceId, children }: WorkspaceProviderProps)
       loading,
       creating,
       selectPage,
+      movePage,
+      moving,
       createRootPage,
       applyLocalPagePatch,
       applyRestoredPage,
@@ -336,6 +365,8 @@ export function WorkspaceProvider({ spaceId, children }: WorkspaceProviderProps)
       loading,
       creating,
       selectPage,
+      movePage,
+      moving,
       createRootPage,
       applyLocalPagePatch,
       applyRestoredPage,

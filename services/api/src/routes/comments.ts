@@ -4,14 +4,24 @@ import type { CommentThread } from "@kb/shared";
 import { prisma } from "../lib/prisma.js";
 import { requireUser } from "../lib/session.js";
 import { AppError, errorBody } from "../lib/errors.js";
-import { requireSpaceMember } from "../lib/space-auth.js";
+import { isSpaceEditor, requireSpaceMember } from "../lib/space-auth.js";
 import { toPublicComment } from "../lib/public-comment.js";
 import { emitCommentNotifications } from "../lib/notifications.js";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const authorSelect = {
   id: true,
   displayName: true,
   email: true,
+  // For `author.avatarUrl` (T-13).
+  avatarKey: true,
+  avatarUrl: true,
+} as const;
+
+const resolverSelect = {
+  id: true,
+  displayName: true,
 } as const;
 
 const mentionInclude = {
@@ -72,6 +82,7 @@ export const commentsRoutes: FastifyPluginAsync = async (app) => {
           where: { pageId: page.id, parentId: null },
           include: {
             author: { select: authorSelect },
+            resolvedBy: { select: resolverSelect },
             ...mentionInclude,
             replies: {
               include: {
@@ -107,6 +118,7 @@ export const commentsRoutes: FastifyPluginAsync = async (app) => {
         const body = createCommentSchema.parse(request.body);
         const parentId = body.parentId ?? null;
         let parentAuthorId: string | null = null;
+        let parentResolved = false;
 
         if (parentId) {
           const parent = await prisma.comment.findFirst({
@@ -127,6 +139,7 @@ export const commentsRoutes: FastifyPluginAsync = async (app) => {
             );
           }
           parentAuthorId = parent.authorId;
+          parentResolved = parent.resolvedAt !== null;
         }
 
         const mentionUserIds = await resolveMentionUserIds(
@@ -155,6 +168,13 @@ export const commentsRoutes: FastifyPluginAsync = async (app) => {
               ...mentionInclude,
             },
           });
+          // Replying means the discussion continues: reopen the thread (T-94).
+          if (parentId && parentResolved) {
+            await tx.comment.update({
+              where: { id: parentId },
+              data: { resolvedAt: null, resolvedById: null },
+            });
+          }
           return comment;
         });
 
@@ -167,6 +187,9 @@ export const commentsRoutes: FastifyPluginAsync = async (app) => {
           authorDisplayName: user.displayName,
           mentionUserIds,
           parentAuthorId,
+          // New threads only; replies already notify the thread author (T-93).
+          pageOwnerIds: parentId ? [] : [page.createdById, page.updatedById],
+          pageTitle: page.title,
           log: request.log,
         });
 
@@ -176,4 +199,75 @@ export const commentsRoutes: FastifyPluginAsync = async (app) => {
       }
     },
   );
+
+  for (const action of ["resolve", "reopen"] as const) {
+    app.post<{ Params: { id: string } }>(
+      `/comments/:id/${action}`,
+      async (request, reply) => {
+        try {
+          const user = await requireUser(request);
+          const root = await loadThreadRootForUpdate(request.params.id, user.id);
+
+          // Idempotent: keep the first resolver/time; reopening an open thread is a no-op.
+          const alreadyInState =
+            action === "resolve" ? root.resolvedAt !== null : root.resolvedAt === null;
+          const updated = alreadyInState
+            ? root
+            : await prisma.comment.update({
+                where: { id: root.id },
+                data:
+                  action === "resolve"
+                    ? { resolvedAt: new Date(), resolvedById: user.id }
+                    : { resolvedAt: null, resolvedById: null },
+                include: {
+                  author: { select: authorSelect },
+                  resolvedBy: { select: resolverSelect },
+                  ...mentionInclude,
+                },
+              });
+          return { comment: toPublicComment(updated) };
+        } catch (err) {
+          return sendAppError(reply, err);
+        }
+      },
+    );
+  }
 };
+
+/**
+ * Load a thread root the caller may resolve/reopen (T-94).
+ * 404 missing comment / deleted page / non-member → 400 reply → 403 not author and not editor.
+ */
+async function loadThreadRootForUpdate(commentId: string, userId: string) {
+  if (!UUID_RE.test(commentId)) {
+    throw new AppError("NOT_FOUND", "Comment not found", 404);
+  }
+  const comment = await prisma.comment.findFirst({
+    where: { id: commentId, page: { deletedAt: null } },
+    include: {
+      page: { select: { spaceId: true } },
+      author: { select: authorSelect },
+      resolvedBy: { select: resolverSelect },
+      ...mentionInclude,
+    },
+  });
+  if (!comment) {
+    throw new AppError("NOT_FOUND", "Comment not found", 404);
+  }
+  const membership = await requireSpaceMember(comment.page.spaceId, userId);
+  if (comment.parentId !== null) {
+    throw new AppError(
+      "NOT_THREAD_ROOT",
+      "Only top-level comments can be resolved or reopened",
+      400,
+    );
+  }
+  if (comment.authorId !== userId && !isSpaceEditor(membership.role)) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only the thread author or an editor/admin can do this",
+      403,
+    );
+  }
+  return comment;
+}

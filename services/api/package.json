@@ -9,13 +9,14 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "start:worker:notification-email": "node dist/worker-notification-email.js",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.scripts.json",
     "test": "vitest run --passWithNoTests",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",
     "db:seed": "prisma db seed",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "versions:prune": "tsx scripts/prune-page-versions.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

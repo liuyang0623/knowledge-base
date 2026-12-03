@@ -17,6 +17,8 @@ export {
   replaceWikiTriggerWithPageLink,
   filterPageLinkCandidates,
   findWikiLinkMatch,
+  refreshPageLinkViews,
+  BROKEN_PAGE_LINK_LABEL,
   type PageLinkStorage,
 } from "./page-link";
 export {

@@ -516,12 +516,14 @@
 .kb-prose .kb-page-link__btn {
   display: inline;
   margin: 0 0.1em;
-  padding: 0.05em 0.35em;
-  border: 1px solid color-mix(in oklab, var(--primary) 35%, var(--border));
-  border-radius: 0.35rem;
-  background: color-mix(in oklab, var(--primary) 10%, transparent);
+  padding: 0.05em 0.3em;
+  border: 1px solid color-mix(in oklab, var(--primary) 30%, var(--border));
+  border-radius: 0.25rem;
+  background: color-mix(in oklab, var(--primary) 8%, transparent);
   color: var(--primary);
   font: inherit;
+  font-size: 0.9em;
+  line-height: 1.3;
   font-weight: 500;
   text-decoration: none;
   cursor: pointer;
@@ -531,6 +533,43 @@
 .kb-prose .kb-page-link.is-selected .kb-page-link__btn,
 .kb-prose .kb-page-link__btn:hover {
   background: color-mix(in oklab, var(--primary) 18%, transparent);
+}
+
+/* Search result highlight (T-62) */
+.kb-search-mark {
+  padding: 0;
+  border-radius: 0.15rem;
+  background: rgba(255, 204, 0, 0.35);
+  color: inherit;
+}
+
+.dark .kb-search-mark {
+  background: rgba(255, 214, 10, 0.3);
+}
+
+/* Broken page links (T-53) — target soft-deleted / missing */
+.kb-prose .kb-page-link--broken .kb-page-link__btn {
+  border-style: dashed;
+  border-color: color-mix(in oklab, var(--destructive) 45%, var(--border));
+  background: color-mix(in oklab, var(--muted) 70%, transparent);
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in oklab, var(--destructive) 60%, transparent);
+  cursor: not-allowed;
+}
+
+.kb-prose .kb-page-link--broken .kb-page-link__btn::before {
+  content: "⚠";
+  display: inline-block;
+  margin-right: 0.2em;
+  color: var(--destructive);
+  text-decoration: none;
+  font-size: 0.85em;
+}
+
+.kb-prose .kb-page-link--broken.is-selected .kb-page-link__btn,
+.kb-prose .kb-page-link--broken .kb-page-link__btn:hover {
+  background: var(--muted);
 }
 
 /* tippy shell — no default dark #333 chrome; menu owns surface */
@@ -750,7 +789,9 @@
 }
 
 .kb-user-mention-menu__item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   width: 100%;
   text-align: left;
   border: 0;
@@ -767,6 +808,32 @@
 .kb-user-mention-menu__item.is-active,
 .kb-user-mention-menu__item:hover {
   background: var(--muted);
+}
+
+/* @ picker avatars (T-13) */
+.kb-user-mention-menu__avatar {
+  flex-shrink: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 9999px;
+  object-fit: cover;
+}
+
+.kb-user-mention-menu__avatar.is-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 0.625rem;
+  font-weight: 500;
+}
+
+.kb-user-mention-menu__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .kb-user-mention-menu__empty {

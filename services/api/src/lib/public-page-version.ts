@@ -1,32 +1,42 @@
 import type { PageVersion, User } from "@prisma/client";
 import type { PageVersionDetail, PageVersionSummary } from "@kb/shared";
+import { publicAvatarUrl } from "./public-user.js";
 
-const UNKNOWN_AUTHOR = { id: "00000000-0000-4000-8000-000000000000", displayName: "未知用户" };
+/** Fields loaded per version author (T-13 adds avatar columns). */
+export type VersionAuthorRow = Pick<User, "id" | "displayName" | "avatarKey" | "avatarUrl">;
 
-function authorOf(
-  createdById: string,
-  usersById: Map<string, Pick<User, "id" | "displayName">>,
-) {
+/** Prisma `select` for version authors. */
+export const versionAuthorSelect = {
+  id: true,
+  displayName: true,
+  avatarKey: true,
+  avatarUrl: true,
+} as const;
+
+const UNKNOWN_AUTHOR_NAME = "未知用户";
+
+function authorOf(createdById: string, usersById: Map<string, VersionAuthorRow>) {
   const u = usersById.get(createdById);
-  if (!u) return { id: createdById, displayName: UNKNOWN_AUTHOR.displayName };
-  return { id: u.id, displayName: u.displayName };
+  if (!u) return { id: createdById, displayName: UNKNOWN_AUTHOR_NAME, avatarUrl: null };
+  return { id: u.id, displayName: u.displayName, avatarUrl: publicAvatarUrl(u) };
 }
 
 export function toPageVersionSummary(
   row: PageVersion,
-  usersById: Map<string, Pick<User, "id" | "displayName">>,
+  usersById: Map<string, VersionAuthorRow>,
 ): PageVersionSummary {
   return {
     id: row.id,
     title: row.title,
     createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
     createdBy: authorOf(row.createdById, usersById),
   };
 }
 
 export function toPageVersionDetail(
   row: PageVersion,
-  usersById: Map<string, Pick<User, "id" | "displayName">>,
+  usersById: Map<string, VersionAuthorRow>,
 ): PageVersionDetail {
   return {
     ...toPageVersionSummary(row, usersById),

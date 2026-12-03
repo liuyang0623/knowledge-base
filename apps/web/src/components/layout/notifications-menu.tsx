@@ -12,25 +12,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/message-toast";
 import { api } from "@/lib/api";
+import {
+  markNotificationReadQuietly,
+  notificationDeepLink,
+} from "@/lib/notifications";
 import { cn } from "@/lib/utils";
 
 const PANEL_WIDTH = 320;
 const PANEL_GAP = 6;
-
-function deepLinkFromPayload(payload: Record<string, unknown>): string | null {
-  if (typeof payload.href === "string" && payload.href.startsWith("/")) {
-    return payload.href;
-  }
-  const spaceId = payload.spaceId;
-  const pageId = payload.pageId;
-  if (typeof spaceId === "string" && typeof pageId === "string") {
-    return `/spaces/${spaceId}?page=${encodeURIComponent(pageId)}`;
-  }
-  if (typeof spaceId === "string") {
-    return `/spaces/${spaceId}`;
-  }
-  return null;
-}
 
 function formatBadge(count: number): string {
   return count > 99 ? "99+" : String(count);
@@ -173,27 +162,20 @@ export function NotificationsMenu({
   }
 
   async function onSelect(item: PublicNotification) {
-    try {
-      if (!item.readAt) {
-        await api.markNotificationRead(item.id);
-        setItems((prev) =>
-          prev.map((n) =>
-            n.id === item.id
-              ? { ...n, readAt: n.readAt ?? new Date().toISOString() }
-              : n,
-          ),
-        );
-        setUnread((c) => Math.max(0, c - 1));
-      }
-    } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message || "标记失败" : "标记失败",
+    if (await markNotificationReadQuietly(item)) {
+      setItems((prev) =>
+        prev.map((n) =>
+          n.id === item.id
+            ? { ...n, readAt: n.readAt ?? new Date().toISOString() }
+            : n,
+        ),
       );
+      setUnread((c) => Math.max(0, c - 1));
     }
 
     setOpen(false);
 
-    const link = deepLinkFromPayload(item.payload);
+    const link = notificationDeepLink(item.payload);
     if (!link) return;
 
     const spaceId =

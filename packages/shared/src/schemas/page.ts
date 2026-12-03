@@ -18,3 +18,11 @@ export const updatePageSchema = z.object({
 
 export type CreatePageInput = z.infer<typeof createPageSchema>;
 export type UpdatePageInput = z.infer<typeof updatePageSchema>;
+
+export const movePageSchema = z.object({
+  parentId: z.string().uuid().nullable(),
+  /** Insert position among the target parent's other active children; omit to append. */
+  index: z.number().int().min(0).optional(),
+});
+
+export type MovePageInput = z.infer<typeof movePageSchema>;

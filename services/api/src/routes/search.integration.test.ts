@@ -170,6 +170,10 @@ describe.runIf(hasDb)("search integration", () => {
     expect(res.statusCode).toBe(200);
     const ids = res.json().results.map((r: { id: string }) => r.id);
     expect(ids).toContain(titlePageId);
+    const hit = res
+      .json()
+      .results.find((r: { id: string }) => r.id === titlePageId);
+    expect(hit.snippet).toBeNull();
   });
 
   it("member finds by body text", async () => {
@@ -181,6 +185,10 @@ describe.runIf(hasDb)("search integration", () => {
     expect(res.statusCode).toBe(200);
     const ids = res.json().results.map((r: { id: string }) => r.id);
     expect(ids).toContain(bodyPageId);
+    const hit = res
+      .json()
+      .results.find((r: { id: string }) => r.id === bodyPageId);
+    expect(hit.snippet).toBe("包含关键词蓝绿部署说明");
   });
 
   it("excludes soft-deleted pages", async () => {

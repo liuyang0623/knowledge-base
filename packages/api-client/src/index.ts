@@ -25,8 +25,13 @@ import type {
   PublicNotification,
   PublicNotificationPreferences,
   SearchHit,
+  HomeFeed,
+  UpdateProfileInput,
+  AvatarPresignInput,
+  AvatarPresignResult,
   UpdateNotificationPreferencesInput,
   UpdatePageInput,
+  MovePageInput,
   UpdateSpaceInput,
   UpdateSpaceMemberRoleInput,
   VerifyEmailInput,
@@ -115,6 +120,24 @@ export function createApiClient(options: ApiClientOptions) {
       }),
     logout: () => request<void>("/auth/logout", { method: "POST" }),
     me: () => request<{ user: PublicUser }>("/auth/me"),
+    /** Profile (T-12). */
+    updateProfile: (body: UpdateProfileInput) =>
+      request<{ user: PublicUser }>("/auth/me", {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+    presignAvatar: (body: AvatarPresignInput) =>
+      request<AvatarPresignResult>("/auth/me/avatar/presign", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    completeAvatar: (key: string) =>
+      request<{ user: PublicUser }>("/auth/me/avatar/complete", {
+        method: "POST",
+        body: JSON.stringify({ key }),
+      }),
+    removeAvatar: () =>
+      request<{ user: PublicUser }>("/auth/me/avatar", { method: "DELETE" }),
     githubAuthorizeUrl: () => `${options.baseUrl}${API_PREFIX}/auth/github`,
     createSpace: (body: CreateSpaceInput) =>
       request<{ space: PublicSpace }>("/spaces", {
@@ -171,6 +194,8 @@ export function createApiClient(options: ApiClientOptions) {
         `/spaces/${spaceId}/search?${params.toString()}`,
       );
     },
+    /** Workspace home feed (T-25). */
+    getHome: () => request<HomeFeed>("/home"),
     getPage: (pageId: string) =>
       request<{ page: PageDetail }>(`/pages/${pageId}`),
     listBacklinks: (pageId: string) =>
@@ -188,6 +213,15 @@ export function createApiClient(options: ApiClientOptions) {
       ),
     listPageComments: (pageId: string) =>
       request<{ comments: CommentThread[] }>(`/pages/${pageId}/comments`),
+    /** Thread resolution (T-94); `commentId` must be a root comment. */
+    resolveCommentThread: (commentId: string) =>
+      request<{ comment: PublicComment }>(`/comments/${commentId}/resolve`, {
+        method: "POST",
+      }),
+    reopenCommentThread: (commentId: string) =>
+      request<{ comment: PublicComment }>(`/comments/${commentId}/reopen`, {
+        method: "POST",
+      }),
     createPageComment: (pageId: string, body: CreateCommentInput) =>
       request<{ comment: PublicComment }>(`/pages/${pageId}/comments`, {
         method: "POST",
@@ -196,6 +230,11 @@ export function createApiClient(options: ApiClientOptions) {
     updatePage: (pageId: string, body: UpdatePageInput) =>
       request<{ page: PageDetail }>(`/pages/${pageId}`, {
         method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+    movePage: (pageId: string, body: MovePageInput) =>
+      request<{ pages: PageSummary[] }>(`/pages/${pageId}/move`, {
+        method: "POST",
         body: JSON.stringify(body),
       }),
     deletePage: (pageId: string) =>

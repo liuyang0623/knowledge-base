@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import type { PageSummary } from "@kb/shared";
 import {
   ChevronLeft,
   FileText,
@@ -18,6 +19,7 @@ import {
 import { BacklinksPanel } from "@/components/layout/backlinks-panel";
 import { CommentsPanel } from "@/components/layout/comments-panel";
 import { CreatePageDialog } from "@/components/layout/create-page-dialog";
+import { MovePageDialog } from "@/components/layout/move-page-dialog";
 import { NotificationsMenu } from "@/components/layout/notifications-menu";
 import { PageBodyEditor } from "@/components/layout/page-body-editor";
 import { UserMenu } from "@/components/layout/user-menu";
@@ -26,6 +28,7 @@ import { useOptionalWorkspace } from "@/components/layout/workspace-context";
 import { useTheme } from "@/components/theme-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { HighlightText } from "@/components/ui/highlight-text";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -38,6 +41,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSpaceSearch } from "@/hooks/use-space-search";
 import { buildPageTreeRows } from "@/lib/page-tree";
 import { spaceRoleLabel } from "@/lib/space-role-label";
+import { cn } from "@/lib/utils";
 
 type MobileView = "list" | "detail";
 type SheetPanel = "comments" | "backlinks" | "versions" | null;
@@ -49,6 +53,7 @@ export function MobileShell() {
   const [sheet, setSheet] = useState<SheetPanel>(null);
   const [query, setQuery] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
+  const [movingPage, setMovingPage] = useState<PageSummary | null>(null);
   const prevActivePageIdRef = useRef<string | null>(null);
 
   const live = Boolean(workspace);
@@ -111,6 +116,10 @@ export function MobileShell() {
             <div className="mb-3 flex items-center justify-between">
               <div>
                 <p className="text-[13px] text-muted-foreground">
+                  <Link href="/" className="hover:text-foreground">
+                    首页
+                  </Link>
+                  <span className="mx-1">/</span>
                   <Link href="/spaces" className="hover:text-foreground">
                     空间
                   </Link>
@@ -179,9 +188,17 @@ export function MobileShell() {
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-[16px] font-medium tracking-tight">
-                            {hit.title}
+                            <HighlightText text={hit.title} query={trimmedQuery} />
                           </div>
-                          <div className="truncate text-[13px] text-muted-foreground">
+                          {hit.snippet ? (
+                            <div className="line-clamp-2 text-[13px] leading-snug text-muted-foreground">
+                              <HighlightText
+                                text={hit.snippet}
+                                query={trimmedQuery}
+                              />
+                            </div>
+                          ) : null}
+                          <div className="truncate text-[12px] text-muted-foreground/80">
                             {new Date(hit.updatedAt).toLocaleString()}
                           </div>
                         </div>
@@ -197,11 +214,14 @@ export function MobileShell() {
             ) : (
               <ul className="px-2 py-2">
                 {treeRows.map(({ page, depth }) => (
-                  <li key={page.id}>
+                  <li key={page.id} className="relative">
                     <button
                       type="button"
                       onClick={() => openLivePage(page.id)}
-                      className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left active:bg-muted"
+                      className={cn(
+                        "flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left active:bg-muted",
+                        workspace.canEdit && "pr-12",
+                      )}
                       style={{ paddingLeft: 12 + depth * 14 }}
                     >
                       <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
@@ -216,6 +236,17 @@ export function MobileShell() {
                         </div>
                       </div>
                     </button>
+                    {workspace.canEdit ? (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`移动「${page.title}」`}
+                        className="absolute top-1/2 right-2 -translate-y-1/2 rounded-lg"
+                        onClick={() => setMovingPage(page)}
+                      >
+                        <MoreHorizontal className="size-4" />
+                      </Button>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -377,6 +408,15 @@ export function MobileShell() {
           </Tabs>
         </SheetContent>
       </Sheet>
+
+      {workspace.canEdit ? (
+        <MovePageDialog
+          page={movingPage}
+          onOpenChange={(open) => {
+            if (!open) setMovingPage(null);
+          }}
+        />
+      ) : null}
 
       {workspace.canEdit ? (
         <CreatePageDialog

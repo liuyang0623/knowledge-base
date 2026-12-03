@@ -3,7 +3,12 @@
 import { useEditor, EditorContent, type Editor, type JSONContent } from "@tiptap/react";
 import { useEffect, useRef } from "react";
 import { createEditorExtensions } from "./extensions";
-import { type PageLinkCandidate, type PageLinkStorage } from "./page-link";
+import {
+  refreshPageLinkViews,
+  setPageLinkHost,
+  type PageLinkCandidate,
+  type PageLinkStorage,
+} from "./page-link";
 import {
   type UserMentionCandidate,
   type UserMentionStorage,
@@ -41,6 +46,13 @@ export type DocumentEditorProps = {
   pageLinkCandidates?: PageLinkCandidate[];
   /** Navigate when a pageLink chip is clicked. */
   onOpenPage?: (pageId: string) => void;
+  /**
+   * Ids of all live (not soft-deleted) pages in the space, including the current page.
+   * Chips whose target is missing render as broken (T-53). Omit to treat every link as live.
+   */
+  livePageIds?: ReadonlySet<string>;
+  /** Called when a broken pageLink chip is clicked (instead of `onOpenPage`). */
+  onBrokenLink?: (pageId: string) => void;
   /** When false, skip pageLink extensions (default true). */
   enablePageLinks?: boolean;
   /** Space members for `@` user mention picker. */
@@ -173,6 +185,8 @@ export function DocumentEditor({
   onEditorReady,
   pageLinkCandidates = [],
   onOpenPage,
+  livePageIds,
+  onBrokenLink,
   enablePageLinks = true,
   mentionCandidates = [],
   enableUserMentions = true,
@@ -194,6 +208,10 @@ export function DocumentEditor({
   pagesRef.current = pageLinkCandidates;
   const onOpenPageRef = useRef(onOpenPage);
   onOpenPageRef.current = onOpenPage;
+  const livePageIdsRef = useRef(livePageIds);
+  livePageIdsRef.current = livePageIds;
+  const onBrokenLinkRef = useRef(onBrokenLink);
+  onBrokenLinkRef.current = onBrokenLink;
   const membersRef = useRef(mentionCandidates);
   membersRef.current = mentionCandidates;
   const onSlashInsertImageRef = useRef(onSlashInsertImage);
@@ -289,6 +307,21 @@ export function DocumentEditor({
       storage.getPages = () => [];
     };
   }, [editor, enablePageLinks]);
+
+  // Per-editor broken-link wiring (T-53); not on shared extension storage.
+  useEffect(() => {
+    if (!editor || !enablePageLinks) return;
+    setPageLinkHost(editor, {
+      isLive: (pageId) => livePageIdsRef.current?.has(pageId) ?? true,
+      onBrokenLink: (pageId) => onBrokenLinkRef.current?.(pageId),
+    });
+  }, [editor, enablePageLinks]);
+
+  // Re-evaluate broken chips when the live page set changes (no transaction → no autosave).
+  useEffect(() => {
+    if (!editor || !enablePageLinks) return;
+    refreshPageLinkViews(editor);
+  }, [editor, enablePageLinks, livePageIds]);
 
   // Feed space members into @ userMention suggestion.
   useEffect(() => {

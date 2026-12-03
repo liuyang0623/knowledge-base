@@ -32,6 +32,27 @@
 |---|---|
 | 通过 | `authz.integration.test.ts`（6）+ files 否定路径；2026-12-01 绿 |
 
+## 重定向
+
+| 结论 | 说明 |
+|---|---|
+| 修复（2026-12-03，`login-redirect-hardening`） | 登录页原先仅校验 `next.startsWith("/")`，`//evil.com`、`/\evil.com`、`/<TAB>/evil.com` 可绕过并跳到站外（开放重定向）。现经 `@kb/shared` `safeRedirectPath(next, window.location.origin)`：按当前站点 `new URL` 解析，**仅同源**时使用 `pathname + search + hash`，否则回落 `/` |
+| 通过 | 前端只有登录页读取 `next` 并跳转；API GitHub OAuth 回调固定跳 `/auth/callback` / `/login?error=…`，不接收外部目标 |
+| 残余 | 登录页 `?error=` 以文本原样显示（React 转义，无 XSS；文案可被伪造）；GitHub OAuth 登录后不保留 `next` |
+
+测试：`pnpm --filter @kb/shared test`（`redirect.test.ts` 13 例，2026-12-03 通过）。
+
+## 头像（T-12 / `user-profile`）
+
+| 结论 | 说明 |
+|---|---|
+| 类型白名单 | 仅 JPEG / PNG / WebP；不收 SVG（可含脚本）与 GIF |
+| 归属校验 | complete 只接受 `users/{本人 id}/avatar/…` 前缀的键，不能认领他人对象；HEAD 校验实际大小（≤ 2 MiB）与类型 |
+| 取舍 | `GET /users/:id/avatar` 只要求登录、**不校验是否同空间**：头像敏感度低、id 为 UUID 不可枚举。已登录用户拿到任意用户 id 即可看到其头像 |
+| 残余 | 被替换的旧头像对象留在存储（无删除接口） |
+
+测试：`pnpm --filter @kb/api exec vitest run src/routes/profile.integration.test.ts`（6 例，2026-12-03 通过）。
+
 ## 残余风险 / 后续
 
 | 项 | 处置 |
@@ -44,6 +65,7 @@
 
 ```bash
 pnpm --filter @kb/editor test
+pnpm --filter @kb/shared test
 pnpm --filter @kb/api exec vitest run \
   src/lib/mime.test.ts \
   src/routes/files.integration.test.ts \

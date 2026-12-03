@@ -5,6 +5,7 @@ import { Search } from "lucide-react";
 import type { SearchHit } from "@kb/shared";
 
 import { useSpaceSearch } from "@/hooks/use-space-search";
+import { HighlightText } from "@/components/ui/highlight-text";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -108,9 +109,14 @@ export function SpaceSearchBox({
                     onClick={() => pick(hit)}
                   >
                     <span className="truncate text-[13px] font-medium">
-                      {hit.title}
+                      <HighlightText text={hit.title} query={trimmed} />
                     </span>
-                    <span className="truncate text-[11px] text-muted-foreground">
+                    {hit.snippet ? (
+                      <span className="line-clamp-2 text-[12px] leading-snug text-muted-foreground">
+                        <HighlightText text={hit.snippet} query={trimmed} />
+                      </span>
+                    ) : null}
+                    <span className="truncate text-[11px] text-muted-foreground/80">
                       {new Date(hit.updatedAt).toLocaleString()}
                     </span>
                   </button>

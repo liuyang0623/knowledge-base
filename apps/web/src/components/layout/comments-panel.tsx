@@ -2,16 +2,16 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@kb/api-client";
-import type {
-  CommentMentionSummary,
-  CommentThread,
-  SpaceMemberListItem,
-} from "@kb/shared";
+import type { CommentMentionSummary, CommentThread, SpaceMemberListItem } from "@kb/shared";
+
+import { CheckCircle2, RotateCcw } from "lucide-react";
 
 import { useOptionalWorkspace } from "@/components/layout/workspace-context";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/message-toast";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { api } from "@/lib/api";
+import { formatRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 
 type CommentsPanelProps = {
@@ -22,6 +22,7 @@ type CommentsPanelProps = {
 type MentionCandidate = {
   id: string;
   displayName: string;
+  avatarUrl: string | null;
 };
 
 function membersToCandidates(
@@ -33,6 +34,7 @@ function membersToCandidates(
     .map((m) => ({
       id: m.userId,
       displayName: m.user.displayName,
+      avatarUrl: m.user.avatarUrl,
     }));
 }
 
@@ -80,9 +82,7 @@ function CommentComposer({
   const filtered = useMemo(() => {
     if (query === null) return [];
     const q = query.toLowerCase();
-    return candidates
-      .filter((c) => !q || c.displayName.toLowerCase().includes(q))
-      .slice(0, 8);
+    return candidates.filter((c) => !q || c.displayName.toLowerCase().includes(q)).slice(0, 8);
   }, [candidates, query]);
 
   function detectAtTrigger(text: string, caret: number) {
@@ -121,9 +121,7 @@ function CommentComposer({
     onMentionedIdsChange(mentionedIds.filter((x) => x !== id));
   }
 
-  const selectedMentions = candidates.filter((c) =>
-    mentionedIds.includes(c.id),
-  );
+  const selectedMentions = candidates.filter((c) => mentionedIds.includes(c.id));
 
   return (
     <div className="relative space-y-2">
@@ -163,16 +161,14 @@ function CommentComposer({
       {query !== null ? (
         <div className="absolute bottom-full left-0 z-20 mb-1 max-h-48 w-full overflow-y-auto rounded-lg border border-border bg-popover py-1 shadow-md">
           {filtered.length === 0 ? (
-            <div className="px-2.5 py-1.5 text-xs text-muted-foreground">
-              无匹配成员
-            </div>
+            <div className="px-2.5 py-1.5 text-xs text-muted-foreground">无匹配成员</div>
           ) : (
             filtered.map((m, i) => (
               <button
                 key={m.id}
                 type="button"
                 className={cn(
-                  "flex w-full px-2.5 py-1.5 text-left text-sm",
+                  "flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm",
                   i === highlight ? "bg-muted" : "hover:bg-muted/70",
                 )}
                 onMouseDown={(e) => {
@@ -180,7 +176,8 @@ function CommentComposer({
                   insertMention(m);
                 }}
               >
-                @{m.displayName}
+                <UserAvatar name={m.displayName} avatarUrl={m.avatarUrl} size="xs" />@
+                {m.displayName}
               </button>
             ))
           )}
@@ -207,10 +204,7 @@ function CommentComposer({
   );
 }
 
-export function CommentsPanel({
-  active = true,
-  className,
-}: CommentsPanelProps) {
+export function CommentsPanel({ active = true, className }: CommentsPanelProps) {
   const workspace = useOptionalWorkspace();
   const pageId = workspace?.activePageId ?? null;
   const [threads, setThreads] = useState<CommentThread[]>([]);
@@ -222,6 +216,17 @@ export function CommentsPanel({
   const [replyMentions, setReplyMentions] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [meId, setMeId] = useState<string | null>(null);
+  const [showResolved, setShowResolved] = useState(false);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const canEdit = workspace?.canEdit ?? false;
+
+  const resolvedCount = threads.filter((t) => t.resolvedAt).length;
+  const visibleThreads = showResolved ? threads : threads.filter((t) => !t.resolvedAt);
+
+  /** Mirrors the server rule: thread author (any role) or editor/admin. UI only. */
+  function canResolve(thread: CommentThread) {
+    return canEdit || (meId !== null && thread.author.id === meId);
+  }
 
   const candidates = useMemo(
     () => membersToCandidates(workspace?.members ?? [], meId),
@@ -264,11 +269,7 @@ export function CommentsPanel({
       } catch (err) {
         if (cancelled) return;
         setThreads([]);
-        toast.error(
-          err instanceof ApiError
-            ? err.message || "加载评论失败"
-            : "加载评论失败",
-        );
+        toast.error(err instanceof ApiError ? err.message || "加载评论失败" : "加载评论失败");
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -291,9 +292,7 @@ export function CommentsPanel({
       setRootMentions([]);
       await reload(pageId);
     } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message || "发表失败" : "发表失败",
-      );
+      toast.error(err instanceof ApiError ? err.message || "发表失败" : "发表失败");
     } finally {
       setSubmitting(false);
     }
@@ -313,11 +312,24 @@ export function CommentsPanel({
       setReplyingTo(null);
       await reload(pageId);
     } catch (err) {
-      toast.error(
-        err instanceof ApiError ? err.message || "回复失败" : "回复失败",
-      );
+      toast.error(err instanceof ApiError ? err.message || "回复失败" : "回复失败");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function setResolved(thread: CommentThread, resolved: boolean) {
+    if (!pageId || resolvingId) return;
+    setResolvingId(thread.id);
+    try {
+      if (resolved) await api.resolveCommentThread(thread.id);
+      else await api.reopenCommentThread(thread.id);
+      await reload(pageId);
+    } catch (err) {
+      const fallback = resolved ? "标记已解决失败" : "重新打开失败";
+      toast.error(err instanceof ApiError ? err.message || fallback : fallback);
+    } finally {
+      setResolvingId(null);
     }
   }
 
@@ -331,9 +343,7 @@ export function CommentsPanel({
 
   if (!pageId) {
     return (
-      <p className={cn("text-sm text-muted-foreground", className)}>
-        选择一个页面以查看评论。
-      </p>
+      <p className={cn("text-sm text-muted-foreground", className)}>选择一个页面以查看评论。</p>
     );
   }
 
@@ -343,99 +353,150 @@ export function CommentsPanel({
         {loading ? (
           <p className="text-sm text-muted-foreground">加载中…</p>
         ) : threads.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            暂无评论。写一条开始讨论吧。
-          </p>
+          <p className="text-sm text-muted-foreground">暂无评论。写一条开始讨论吧。</p>
         ) : (
-          threads.map((thread) => (
-            <div
-              key={thread.id}
-              className="rounded-xl border border-border/80 bg-card/80 p-3"
-            >
-              <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="font-medium text-foreground">
-                  {thread.author.displayName}
+          <>
+            {resolvedCount > 0 ? (
+              <div className="flex items-center justify-between rounded-lg bg-muted/60 px-2.5 py-1.5 text-xs text-muted-foreground">
+                <span className="flex items-center gap-1">
+                  <CheckCircle2 className="size-3.5" />
+                  已解决 {resolvedCount} 条
                 </span>
-                <span>{new Date(thread.createdAt).toLocaleString()}</span>
-              </div>
-              <p className="whitespace-pre-wrap text-sm leading-relaxed">
-                {thread.body}
-              </p>
-              <MentionChips mentions={thread.mentions ?? []} />
-              <div className="mt-2">
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  className="h-7 px-2 text-[12px]"
-                  onClick={() => {
-                    setReplyingTo(
-                      replyingTo === thread.id ? null : thread.id,
-                    );
-                    setReplyBody("");
-                    setReplyMentions([]);
-                  }}
+                <button
+                  type="button"
+                  className="font-medium text-primary hover:underline"
+                  aria-pressed={showResolved}
+                  onClick={() => setShowResolved((v) => !v)}
                 >
-                  回复
-                </Button>
+                  {showResolved ? "隐藏" : "显示"}
+                </button>
               </div>
-
-              {thread.replies.length > 0 ? (
-                <ul className="mt-2 space-y-2 border-l border-border/80 pl-3">
-                  {thread.replies.map((reply) => (
-                    <li key={reply.id}>
-                      <div className="mb-0.5 flex items-center gap-2 text-xs text-muted-foreground">
-                        <span className="font-medium text-foreground">
-                          {reply.author.displayName}
-                        </span>
-                        <span>
-                          {new Date(reply.createdAt).toLocaleString()}
-                        </span>
-                      </div>
-                      <p className="whitespace-pre-wrap text-sm leading-relaxed">
-                        {reply.body}
-                      </p>
-                      <MentionChips mentions={reply.mentions ?? []} />
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-
-              {replyingTo === thread.id ? (
-                <div className="mt-2 space-y-2">
-                  <CommentComposer
-                    value={replyBody}
-                    onChange={setReplyBody}
-                    mentionedIds={replyMentions}
-                    onMentionedIdsChange={setReplyMentions}
-                    candidates={candidates}
-                    placeholder="写下回复… 输入 @ 提及成员"
-                    rows={2}
-                    disabled={submitting}
+            ) : null}
+            {visibleThreads.length === 0 ? (
+              <p className="text-sm text-muted-foreground">没有未解决的评论。</p>
+            ) : null}
+            {visibleThreads.map((thread) => (
+              <div
+                key={thread.id}
+                className={cn(
+                  "rounded-xl border border-border/80 bg-card/80 p-3",
+                  thread.resolvedAt && "border-dashed bg-muted/30 opacity-75",
+                )}
+              >
+                {thread.resolvedAt ? (
+                  <div className="mb-1.5 flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                    <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                    已解决
+                    {thread.resolvedBy ? ` · ${thread.resolvedBy.displayName}` : ""}
+                    {` · ${formatRelativeTime(thread.resolvedAt)}`}
+                  </div>
+                ) : null}
+                <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
+                  <UserAvatar
+                    name={thread.author.displayName}
+                    avatarUrl={thread.author.avatarUrl}
+                    size="xs"
                   />
-                  <div className="flex justify-end gap-1">
+                  <span className="font-medium text-foreground">{thread.author.displayName}</span>
+                  <span>{new Date(thread.createdAt).toLocaleString()}</span>
+                  {canResolve(thread) ? (
                     <Button
                       variant="ghost"
                       size="xs"
-                      onClick={() => {
-                        setReplyingTo(null);
-                        setReplyBody("");
-                        setReplyMentions([]);
-                      }}
+                      className="ml-auto h-6 gap-1 px-1.5 text-[12px]"
+                      disabled={resolvingId === thread.id}
+                      onClick={() => void setResolved(thread, !thread.resolvedAt)}
                     >
-                      取消
+                      {thread.resolvedAt ? (
+                        <>
+                          <RotateCcw className="size-3.5" />
+                          重新打开
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 className="size-3.5" />
+                          解决
+                        </>
+                      )}
                     </Button>
-                    <Button
-                      size="xs"
-                      disabled={submitting || !replyBody.trim()}
-                      onClick={() => void submitReply(thread.id)}
-                    >
-                      发送
-                    </Button>
-                  </div>
+                  ) : null}
                 </div>
-              ) : null}
-            </div>
-          ))
+                <p className="whitespace-pre-wrap text-sm leading-relaxed">{thread.body}</p>
+                <MentionChips mentions={thread.mentions ?? []} />
+                <div className="mt-2">
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="h-7 px-2 text-[12px]"
+                    onClick={() => {
+                      setReplyingTo(replyingTo === thread.id ? null : thread.id);
+                      setReplyBody("");
+                      setReplyMentions([]);
+                    }}
+                  >
+                    回复
+                  </Button>
+                </div>
+
+                {thread.replies.length > 0 ? (
+                  <ul className="mt-2 space-y-2 border-l border-border/80 pl-3">
+                    {thread.replies.map((reply) => (
+                      <li key={reply.id}>
+                        <div className="mb-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+                          <UserAvatar
+                            name={reply.author.displayName}
+                            avatarUrl={reply.author.avatarUrl}
+                            size="xs"
+                          />
+                          <span className="font-medium text-foreground">
+                            {reply.author.displayName}
+                          </span>
+                          <span>{new Date(reply.createdAt).toLocaleString()}</span>
+                        </div>
+                        <p className="whitespace-pre-wrap text-sm leading-relaxed">{reply.body}</p>
+                        <MentionChips mentions={reply.mentions ?? []} />
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+
+                {replyingTo === thread.id ? (
+                  <div className="mt-2 space-y-2">
+                    <CommentComposer
+                      value={replyBody}
+                      onChange={setReplyBody}
+                      mentionedIds={replyMentions}
+                      onMentionedIdsChange={setReplyMentions}
+                      candidates={candidates}
+                      placeholder="写下回复… 输入 @ 提及成员"
+                      rows={2}
+                      disabled={submitting}
+                    />
+                    <div className="flex justify-end gap-1">
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => {
+                          setReplyingTo(null);
+                          setReplyBody("");
+                          setReplyMentions([]);
+                        }}
+                      >
+                        取消
+                      </Button>
+                      <Button
+                        size="xs"
+                        disabled={submitting || !replyBody.trim()}
+                        onClick={() => void submitReply(thread.id)}
+                      >
+                        发送
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </>
         )}
       </div>
 

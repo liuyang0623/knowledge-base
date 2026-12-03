@@ -92,6 +92,12 @@ export async function emitCommentNotifications(args: {
   authorDisplayName: string;
   mentionUserIds: string[];
   parentAuthorId: string | null;
+  /**
+   * Page creator + last editor for `page_commented` (T-93). Pass `[]` for replies.
+   * Deduped, minus author and this comment's mentions, filtered to current members.
+   */
+  pageOwnerIds?: string[];
+  pageTitle?: string;
   log?: { error: (obj: unknown, msg?: string) => void };
 }): Promise<void> {
   const {
@@ -103,6 +109,8 @@ export async function emitCommentNotifications(args: {
     authorDisplayName,
     mentionUserIds,
     parentAuthorId,
+    pageOwnerIds = [],
+    pageTitle = "",
     log,
   } = args;
   const snippet = truncateBody(commentBody);
@@ -133,6 +141,47 @@ export async function emitCommentNotifications(args: {
       },
       log,
     );
+  }
+
+  const ownerRecipients = await resolvePageOwnerRecipients({
+    spaceId,
+    authorId,
+    mentionUserIds,
+    pageOwnerIds,
+    log,
+  });
+  const title = `${authorDisplayName} 评论了「${truncateBody(pageTitle, 40)}」`;
+  for (const userId of ownerRecipients) {
+    await safeCreateNotification(
+      { userId, type: "page_commented", title, body: snippet || null, payload },
+      log,
+    );
+  }
+}
+
+/** {creator, last editor} − author − mentioned, limited to current space members. Never throws. */
+async function resolvePageOwnerRecipients(args: {
+  spaceId: string;
+  authorId: string;
+  mentionUserIds: string[];
+  pageOwnerIds: string[];
+  log?: { error: (obj: unknown, msg?: string) => void };
+}): Promise<string[]> {
+  const mentioned = new Set(args.mentionUserIds);
+  const candidates = [...new Set(args.pageOwnerIds)].filter(
+    (id) => id !== args.authorId && !mentioned.has(id),
+  );
+  if (candidates.length === 0) return [];
+  try {
+    const members = await prisma.spaceMember.findMany({
+      where: { spaceId: args.spaceId, userId: { in: candidates } },
+      select: { userId: true },
+    });
+    const memberIds = new Set(members.map((m) => m.userId));
+    return candidates.filter((id) => memberIds.has(id));
+  } catch (err) {
+    args.log?.error({ err, spaceId: args.spaceId }, "resolvePageOwnerRecipients failed");
+    return [];
   }
 }
 

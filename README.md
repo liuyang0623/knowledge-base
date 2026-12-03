@@ -7,6 +7,7 @@
 - [产品需求文档 PRD](./docs/PRD.md)（当前 v0.2）
 - [技术选型文档](./docs/TECH_SELECTION.md)（当前 v0.1）
 - [技术详细设计](./docs/TECH_DESIGN.md)（目录 / 表 / API / 序列）
+- [第 2 期技术设计](./docs/TECH_DESIGN_PHASE2.md)（App Push、实时协同、选区评论、分享、标签、模板、附件、页面权限、搜索升级）
 - [环境与运维](./docs/OPS.md)
 - [UI 布局说明](./docs/UI_LAYOUT.md)
 - [Web UI 工程规范](./docs/WEB_UI.md) — 确认弹窗、组件约定等

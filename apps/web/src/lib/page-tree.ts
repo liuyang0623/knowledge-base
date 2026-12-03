@@ -9,7 +9,7 @@ export type PageTreeRow = {
   childCount: number;
 };
 
-function sortPages(a: PageSummary, b: PageSummary) {
+export function sortPages(a: PageSummary, b: PageSummary) {
   return (
     a.sortOrder - b.sortOrder ||
     a.createdAt.localeCompare(b.createdAt) ||
@@ -81,4 +81,37 @@ export function buildPageTreeRows(pages: PageSummary[]): PageTreeRow[] {
 export function firstPageId(pages: PageSummary[]): string | null {
   const rows = buildPageTreeRows(pages);
   return rows[0]?.page.id ?? null;
+}
+
+/** All descendant ids of `pageId` (not including itself). */
+export function getDescendantIds(
+  pages: PageSummary[],
+  pageId: string,
+): Set<string> {
+  const byParent = new Map<string, string[]>();
+  for (const p of pages) {
+    if (!p.parentId) continue;
+    const list = byParent.get(p.parentId) ?? [];
+    list.push(p.id);
+    byParent.set(p.parentId, list);
+  }
+  const out = new Set<string>();
+  const stack = [pageId];
+  while (stack.length) {
+    for (const id of byParent.get(stack.pop()!) ?? []) {
+      if (!out.has(id)) {
+        out.add(id);
+        stack.push(id);
+      }
+    }
+  }
+  return out;
+}
+
+/** Siblings of `page` (including itself) in display order. */
+export function getSiblings(
+  pages: PageSummary[],
+  page: PageSummary,
+): PageSummary[] {
+  return pages.filter((p) => p.parentId === page.parentId).sort(sortPages);
 }

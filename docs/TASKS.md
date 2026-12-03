@@ -48,7 +48,8 @@
 |---|---|---|---|---|---|---|
 | T-10 | 用户注册 / 登录 / 登出 + Session Cookie | P0 | T-01 | **done** | `auth-session`（已归档 2026-11-25） | F-ACC-01；含注册验证码 + GitHub OAuth；SMTP/GitHub 密钥可后配 |
 | T-11 | 当前用户 `me` + Web 登录/注册页接入 API | P0 | T-10 | **done**（含于 auth-session） | `auth-web-ui` | F-ACC-01、F-WEB-01 |
-| T-12 | 个人资料（昵称、头像上传入口） | P1 | T-10、T-40 | ready | `user-profile` | F-ACC-02；头像依赖对象存储时可后做 |
+| T-12 | 个人资料（昵称、头像上传入口） | P1 | T-10、T-40 | **done** | `user-profile`（已归档 2026-12-03） | F-ACC-02；头像依赖对象存储时可后做 |
+| T-13 | 头像在评论、成员列表、版本作者、@ 选择器等位置显示（各作者字段带 `avatarUrl`） | P2 | T-12 | **done** | `avatar-everywhere`（已归档 2026-12-03） | F-ACC-02 延伸；T-12 只在头像菜单与资料页显示 |
 
 **并行组**：无（严格串行到 T-11）。
 
@@ -64,8 +65,8 @@
 | T-21 | 空间成员与角色（admin / editor / viewer）服务端强制鉴权 | P0 | T-20 | **done** | `space-members-rbac`（已归档 2026-11-26） | F-SPC-02、NF-03 |
 | T-22 | 页面 CRUD（建页、父级、软删、草稿/发布、元信息）API | P0 | T-21 | **done** | `pages-crud`（已归档 2026-11-27） | F-PAG-01/04/05/06 |
 | T-23 | 页面树 UI + 导航（接真数据，替换 demo） | P0 | T-22 | **done** | `page-tree-ui`（已归档 2026-11-27） | F-PAG-02、UI_LAYOUT |
-| T-24 | 页面移动父级与排序 | P1 | T-23 | ready | `page-reorder` | F-PAG-03 |
-| T-25 | 工作区首页（最近编辑、空间入口、未读入口占位） | P1 | T-23 | ready | `workspace-home` | PRD §6 |
+| T-24 | 页面移动父级与排序 | P1 | T-23 | **done** | `page-reorder`（已归档 2026-12-03） | F-PAG-03 |
+| T-25 | 工作区首页（最近编辑、空间入口、未读入口占位） | P1 | T-23 | **done** | `workspace-home`（已归档 2026-12-03） | PRD §6 |
 
 **并行组**：T-24 ∥ T-25（均依赖 T-23）。
 
@@ -100,10 +101,10 @@
 | T-50 | 正文内页面链接插入（`[[页面]]` / pageLink） | P0 | T-30 | **done** | `editor-page-links` | F-EDT-05 |
 | T-51 | 保存时解析出链 → `page_links` 持久化 | P0 | T-50 | **done** | `page-links-persist` | F-LNK-01 |
 | T-52 | 反向链接面板（RightRail / 移动 Sheet） | P0 | T-51 | **done** | `backlinks-panel` | F-LNK-02、UI_LAYOUT |
-| T-53 | 断链提示（目标软删） | P1 | T-51 | ready | `broken-link-hints` | F-LNK-03 |
+| T-53 | 断链提示（目标软删） | P1 | T-51 | **done** | `broken-link-hints`（已归档 2026-12-03） | F-LNK-03 |
 | T-60 | PG 全文/模糊搜索 API（标题+正文，按空间过滤） | P0 | T-30 | done | `search-api` | F-SRH-01/02 |
 | T-61 | 搜索 UI（桌面顶栏 + 移动列表顶）与跳转 | P0 | T-60、T-23 | done | `search-ui` | F-SRH-01、F-MOB-01 |
-| T-62 | 结果高亮 | P1 | T-61 | ready | `search-highlight` | F-SRH-03 |
+| T-62 | 结果高亮 | P1 | T-61 | **done** | `search-highlight`（已归档 2026-12-03） | F-SRH-03 |
 | T-70 | 水平越权测试套件（跨用户/跨空间） | P0 | T-21、T-22 | done | `authz-integration-tests` | NF-03 |
 
 **并行组**：T-50 链 ∥ T-60 链 ∥ T-70（T-70 最早可在 T-22 后启动）。
@@ -123,12 +124,12 @@
 | T-90 | 整页评论与回复 API + UI（MVP 锚点默认整页） | P0 | T-23、T-80 | done | `page-comments` | F-CMT-01/02 |
 | T-91 | 结构化 @用户（评论；正文 mention 可同变更或紧随） | P0 | T-90、T-30 | done | `mentions` | F-MEN-01 |
 | T-92 | @ / 评论回复 → 通知事件（不直调邮件 SDK） | P0 | T-91、T-80 | done | `mention-comment-notify` | F-MEN-02、F-NTF-E01/E02 |
-| T-93 | 「页面被评论」通知（可选） | P1 | T-92 | ready | `page-commented-notify` | F-NTF-E03 |
-| T-94 | 评论已解决（若后续升块级再做） | P1 | T-90 | ready | `comment-resolve` | F-CMT-03 |
+| T-93 | 「页面被评论」通知（可选） | P1 | T-92 | **done** | `page-commented-notify`（已归档 2026-12-03） | F-NTF-E03 |
+| T-94 | 评论已解决（整页线程；块级评论上线后沿用） | P1 | T-90 | **done** | `comment-resolve`（已归档 2026-12-03） | F-CMT-03 |
 | T-100 | 保存/发布时版本快照 | P0 | T-30 | done | `page-versions-snapshot` | F-VER-01 |
 | T-101 | 版本列表 + 只读预览 | P0 | T-100 | done | `page-versions-ui` | F-VER-02/03 |
 | T-102 | 回滚：历史内容写入并产生新版本 | P0 | T-101 | done | `page-version-rollback` | F-VER-04 |
-| T-103 | 版本保留策略（如最近 50） | P2 | T-100 | ready | `page-version-retention` | F-VER-05 |
+| T-103 | 版本保留策略（如最近 50） | P2 | T-100 | **done** | `page-version-retention`（已归档 2026-12-03） | F-VER-05 |
 | T-110 | Web Push（可选，P1） | P1 | T-80、T-81 | ready | `notification-web-push` | F-NTF-04 |
 
 **并行组**：
@@ -193,17 +194,15 @@
 
 ## 当前进度与主链（只用 T-##）
 
-**已完成**：`T-00`–`T-03`，`T-10`–`T-11`，`T-20`–`T-23`，`T-30`–`T-36`，`T-40`–`T-41`，`T-50`–`T-52`，`T-60`–`T-61`，`T-70`，`T-80`–`T-83`，`T-90`–`T-92`，`T-100`–`T-102`，`T-120`–`T-124`，`T-130`–`T-133`。
+**已完成**：`T-00`–`T-03`，`T-10`–`T-13`，`T-20`–`T-25`，`T-30`–`T-36`，`T-40`–`T-41`，`T-50`–`T-53`，`T-60`–`T-62`，`T-70`，`T-80`–`T-83`，`T-90`–`T-94`，`T-100`–`T-103`，`T-120`–`T-124`，`T-130`–`T-133`。
 
 **下一批（一次一个 Propose）**：
 
 | 建议 | 任务号 | Change 建议 | Depends | 优先级 | 说明 |
 |---|---|---|---|---|---|
 | → P0 | **T-200** | `push-device-tokens` | T-80、T-123 | P0 | 二期 Push |
-| （并行可选） | **T-53** | `broken-link-hints` | T-51 | P1 | 断链提示 |
-| （并行可选） | **T-62** | `search-highlight` | T-61 | P1 | 搜索结果高亮 |
 
-**更远可并行**（仍写 Depends，勿另起序号）：`T-24`/`T-25`、`T-53`、`T-62`；二期 Push：`T-200`→。
+**更远可并行**（仍写 Depends，勿另起序号）：一期任务已全部完成；二期 Push：`T-200`→。
 
 严格建议：**一次只 Propose 一个 `T-##`**，对话里说「做 T-22」而不是「做第 6 步」。
 
@@ -238,3 +237,4 @@ T-00(done)
 | v0.1 | 2026-11-25 | 初稿：按 PRD/选型拆任务并标依赖，供 OpenSpec 分模块推进 |
 | v0.2 | 2026-11-26 | 统一编号口径：只用 `T-##`；去掉易混淆的 1/2/3 开工序号；T-20/T-21 已归档 |
 | v0.3 | 2026-12-01 | 一期编辑器补齐：明确 T-33 常用块；新增 T-34 工具栏样式、T-35 表格；主链优先于 T-200 |
+| v0.4 | 2026-12-03 | **里程碑：一期全部完成**（T-12、T-13、T-24、T-25、T-53、T-62、T-93、T-94、T-103 及登录重定向加固）；新增 T-13；二期技术方案见 [TECH_DESIGN_PHASE2.md](./TECH_DESIGN_PHASE2.md)，其中建议新增的任务号（T-205–T-219）待评审后写入本表 |

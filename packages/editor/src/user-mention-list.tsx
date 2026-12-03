@@ -1,17 +1,39 @@
 "use client";
 
-import {
-  forwardRef,
-  useEffect,
-  useImperativeHandle,
-  useState,
-} from "react";
+import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import type { SuggestionKeyDownProps, SuggestionProps } from "@tiptap/suggestion";
 import type { UserMentionCandidate } from "./user-mention";
 
 export type UserMentionListRef = {
   onKeyDown: (props: SuggestionKeyDownProps) => boolean;
 };
+
+function initialOf(label: string): string {
+  const t = label.trim();
+  return t ? (Array.from(t)[0] ?? "?").toUpperCase() : "?";
+}
+
+/** Small avatar: image when available, initial when missing or the image fails (T-13). */
+function MentionAvatar({ label, avatarUrl }: { label: string; avatarUrl?: string | null }) {
+  // Remember which URL failed, so a new URL retries without a reset effect.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+
+  if (avatarUrl && failedUrl !== avatarUrl) {
+    return (
+      <img
+        className="kb-user-mention-menu__avatar"
+        src={avatarUrl}
+        alt=""
+        onError={() => setFailedUrl(avatarUrl)}
+      />
+    );
+  }
+  return (
+    <span className="kb-user-mention-menu__avatar is-fallback" aria-hidden>
+      {initialOf(label)}
+    </span>
+  );
+}
 
 /** Dropdown rendered by @tiptap/suggestion via ReactRenderer + tippy. */
 export const UserMentionList = forwardRef<
@@ -73,7 +95,8 @@ export const UserMentionList = forwardRef<
             select(i);
           }}
         >
-          @{item.label}
+          <MentionAvatar label={item.label} avatarUrl={item.avatarUrl} />
+          <span className="kb-user-mention-menu__label">@{item.label}</span>
         </button>
       ))}
     </div>

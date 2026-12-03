@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "@/components/ui/message-toast";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -25,10 +26,7 @@ type VersionsPanelProps = {
   className?: string;
 };
 
-export function VersionsPanel({
-  active = true,
-  className,
-}: VersionsPanelProps) {
+export function VersionsPanel({ active = true, className }: VersionsPanelProps) {
   const workspace = useOptionalWorkspace();
   const pageId = workspace?.activePageId ?? null;
   const [items, setItems] = useState<PageVersionSummary[]>([]);
@@ -56,11 +54,7 @@ export function VersionsPanel({
       } catch (err) {
         if (cancelled) return;
         setItems([]);
-        toast.error(
-          err instanceof ApiError
-            ? err.message || "加载版本失败"
-            : "加载版本失败",
-        );
+        toast.error(err instanceof ApiError ? err.message || "加载版本失败" : "加载版本失败");
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -80,11 +74,7 @@ export function VersionsPanel({
       const res = await api.getPageVersion(pageId, versionId);
       setPreview(res.version);
     } catch (err) {
-      toast.error(
-        err instanceof ApiError
-          ? err.message || "加载版本预览失败"
-          : "加载版本预览失败",
-      );
+      toast.error(err instanceof ApiError ? err.message || "加载版本预览失败" : "加载版本预览失败");
       setPreviewOpen(false);
     } finally {
       setPreviewLoading(false);
@@ -103,11 +93,7 @@ export function VersionsPanel({
       setListEpoch((n) => n + 1);
       toast.success("已回滚到该版本");
     } catch (err) {
-      toast.error(
-        err instanceof ApiError
-          ? err.message || "回滚失败"
-          : "回滚失败",
-      );
+      toast.error(err instanceof ApiError ? err.message || "回滚失败" : "回滚失败");
     } finally {
       setRestoring(false);
     }
@@ -115,17 +101,13 @@ export function VersionsPanel({
 
   if (!workspace) {
     return (
-      <p className={cn("text-sm text-muted-foreground", className)}>
-        登录工作区后可查看版本历史。
-      </p>
+      <p className={cn("text-sm text-muted-foreground", className)}>登录工作区后可查看版本历史。</p>
     );
   }
 
   if (!pageId) {
     return (
-      <p className={cn("text-sm text-muted-foreground", className)}>
-        选择一个页面以查看版本。
-      </p>
+      <p className={cn("text-sm text-muted-foreground", className)}>选择一个页面以查看版本。</p>
     );
   }
 
@@ -159,9 +141,15 @@ export function VersionsPanel({
                   onClick={() => void openPreview(item.id)}
                 >
                   <div className="font-medium truncate">{item.title}</div>
-                  <div className="text-xs text-muted-foreground">
-                    {new Date(item.createdAt).toLocaleString()} ·{" "}
-                    {item.createdBy.displayName}
+                  <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <UserAvatar
+                      name={item.createdBy.displayName}
+                      avatarUrl={item.createdBy.avatarUrl}
+                      size="xs"
+                    />
+                    <span className="truncate">
+                      {item.createdBy.displayName} · {new Date(item.updatedAt).toLocaleString()}
+                    </span>
                   </div>
                 </button>
               </li>
@@ -186,7 +174,7 @@ export function VersionsPanel({
             <DialogTitle>版本预览</DialogTitle>
             <DialogDescription>
               {preview
-                ? `${new Date(preview.createdAt).toLocaleString()} · ${preview.createdBy.displayName}`
+                ? `${new Date(preview.updatedAt).toLocaleString()} · ${preview.createdBy.displayName}`
                 : previewLoading
                   ? "加载中…"
                   : "只读"}
@@ -217,11 +205,7 @@ export function VersionsPanel({
                 回滚到此版本
               </Button>
             ) : null}
-            <Button
-              variant="secondary"
-              disabled={restoring}
-              onClick={() => setPreviewOpen(false)}
-            >
+            <Button variant="secondary" disabled={restoring} onClick={() => setPreviewOpen(false)}>
               关闭
             </Button>
           </div>

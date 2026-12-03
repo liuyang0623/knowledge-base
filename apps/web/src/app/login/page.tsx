@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useState } from "react";
 import { ApiError } from "@kb/api-client";
+import { safeRedirectPath } from "@kb/shared";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,8 +23,8 @@ function LoginForm() {
     setError("");
     try {
       await api.login({ email, password });
-      const next = search.get("next");
-      router.push(next && next.startsWith("/") ? next : "/");
+      // Same-origin only: blocks `//evil.com`, `/\evil.com`, tab tricks (open redirect).
+      router.push(safeRedirectPath(search.get("next"), window.location.origin));
       router.refresh();
     } catch (err) {
       if (err instanceof ApiError) {

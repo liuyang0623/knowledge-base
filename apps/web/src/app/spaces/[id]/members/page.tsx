@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/message-toast";
+import { UserAvatar } from "@/components/ui/user-avatar";
 
 type RemoveTarget = {
   userId: string;
@@ -172,16 +173,11 @@ function SpaceMembersInner() {
             {" / "}
             成员
             {" · "}
-            <Link
-              href={`/spaces/${spaceId}/pages`}
-              className="hover:text-foreground"
-            >
+            <Link href={`/spaces/${spaceId}/pages`} className="hover:text-foreground">
               页面
             </Link>
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">
-            {spaceName || "成员"}
-          </h1>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{spaceName || "成员"}</h1>
         </div>
       </div>
 
@@ -191,9 +187,7 @@ function SpaceMembersInner() {
           className="flex flex-col gap-3 rounded-xl border border-border/80 p-4"
         >
           <h2 className="text-sm font-medium">添加成员</h2>
-          <p className="text-xs text-muted-foreground">
-            仅支持已注册并验证邮箱的用户
-          </p>
+          <p className="text-xs text-muted-foreground">仅支持已注册并验证邮箱的用户</p>
           <Input
             type="email"
             required
@@ -236,17 +230,20 @@ function SpaceMembersInner() {
                     key={m.userId}
                     className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
                   >
-                    <div className="min-w-0">
-                      <div className="truncate text-[15px] font-medium">
-                        {m.user.displayName}
-                        {isSelf ? (
-                          <span className="ml-1 text-xs text-muted-foreground">
-                            （我）
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="truncate text-xs text-muted-foreground">
-                        {m.user.email}
+                    <div className="flex min-w-0 items-center gap-3">
+                      <UserAvatar
+                        name={m.user.displayName}
+                        avatarUrl={m.user.avatarUrl}
+                        size="md"
+                      />
+                      <div className="min-w-0">
+                        <div className="truncate text-[15px] font-medium">
+                          {m.user.displayName}
+                          {isSelf ? (
+                            <span className="ml-1 text-xs text-muted-foreground">（我）</span>
+                          ) : null}
+                        </div>
+                        <div className="truncate text-xs text-muted-foreground">{m.user.email}</div>
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
@@ -255,17 +252,8 @@ function SpaceMembersInner() {
                           className="h-7 rounded-lg border border-input bg-transparent px-2 text-xs disabled:opacity-60"
                           value={m.role}
                           disabled={busy || roleLockedAsSoleAdmin}
-                          title={
-                            roleLockedAsSoleAdmin
-                              ? "唯一管理员不能降级"
-                              : undefined
-                          }
-                          onChange={(e) =>
-                            void onChangeRole(
-                              m.userId,
-                              e.target.value as SpaceRole,
-                            )
-                          }
+                          title={roleLockedAsSoleAdmin ? "唯一管理员不能降级" : undefined}
+                          onChange={(e) => void onChangeRole(m.userId, e.target.value as SpaceRole)}
                         >
                           {SPACE_ROLES.map((r) => (
                             <option key={r} value={r}>
@@ -274,9 +262,7 @@ function SpaceMembersInner() {
                           ))}
                         </select>
                       ) : (
-                        <span className="text-xs text-muted-foreground">
-                          {m.role}
-                        </span>
+                        <span className="text-xs text-muted-foreground">{m.role}</span>
                       )}
                       {isAdmin && !isSelf ? (
                         <Button

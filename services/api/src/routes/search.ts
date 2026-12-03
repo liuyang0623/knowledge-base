@@ -7,6 +7,7 @@ import { requireUser } from "../lib/session.js";
 import { AppError, errorBody } from "../lib/errors.js";
 import { requireSpaceMember } from "../lib/space-auth.js";
 import { escapeIlikePattern } from "../lib/tiptap-plain-text.js";
+import { buildSearchSnippet } from "../lib/search-snippet.js";
 
 const SEARCH_LIMIT = 50;
 
@@ -25,7 +26,11 @@ type SearchRow = {
   title: string;
   parent_id: string | null;
   updated_at: Date;
+  search_head: string;
 };
+
+/** Cap per-row text pulled for snippets; later matches degrade to snippet=null. */
+const SNIPPET_SOURCE_CHARS = 20000;
 
 export const searchRoutes: FastifyPluginAsync = async (app) => {
   app.get<{ Params: { spaceId: string }; Querystring: { q?: string } }>(
@@ -43,7 +48,8 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
 
         const pattern = `%${escapeIlikePattern(trimmed)}%`;
         const rows = await prisma.$queryRaw<SearchRow[]>(Prisma.sql`
-          SELECT id, title, parent_id, updated_at
+          SELECT id, title, parent_id, updated_at,
+            left(search_text, ${SNIPPET_SOURCE_CHARS}::int) AS search_head
           FROM pages
           WHERE space_id = ${request.params.spaceId}::uuid
             AND deleted_at IS NULL
@@ -57,6 +63,7 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
           title: row.title,
           parentId: row.parent_id,
           updatedAt: row.updated_at.toISOString(),
+          snippet: buildSearchSnippet(row.search_head, trimmed),
         }));
 
         return { results };

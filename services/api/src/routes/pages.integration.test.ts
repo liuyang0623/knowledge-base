@@ -767,6 +767,11 @@ describe.runIf(hasDb)("pages integration", () => {
       headers: { cookie: editorCookie },
     });
     const histId = (list1.json().versions as Array<{ id: string }>)[0]!.id;
+    // Move v1 outside the 10-minute edit-merge window so the next save is a new version (T-103).
+    await prisma.pageVersion.update({
+      where: { id: histId },
+      data: { createdAt: new Date(Date.now() - 11 * 60 * 1000) },
+    });
 
     const v2 = {
       type: "doc",
@@ -839,5 +844,112 @@ describe.runIf(hasDb)("pages integration", () => {
     expect(get.json().page.contentJson).toEqual(v1);
 
     await prisma.page.deleteMany({ where: { id: pageId } });
+  });
+
+  it("POST move: reorder, reparent, root, cycle/index/cross-space rejected, viewer 403, no version", async () => {
+    const mk = async (title: string, parentId: string | null = null) => {
+      const r = await app.inject({
+        method: "POST",
+        url: `/api/v1/spaces/${spaceId}/pages`,
+        headers: { cookie: editorCookie },
+        payload: { title: `${title}-${stamp}`, parentId },
+      });
+      expect(r.statusCode).toBe(201);
+      return r.json().page.id as string;
+    };
+    const move = (id: string, payload: Record<string, unknown>, cookie = editorCookie) =>
+      app.inject({
+        method: "POST",
+        url: `/api/v1/pages/${id}/move`,
+        headers: { cookie },
+        payload,
+      });
+    const childrenOf = async (parentId: string | null) =>
+      (
+        await prisma.page.findMany({
+          where: { spaceId, parentId, deletedAt: null },
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        })
+      ).map((p) => p.id);
+
+    const a = await mk("MvA");
+    const b = await mk("MvB");
+    const c = await mk("MvC");
+    const d = await mk("MvD", a);
+
+    // reorder among root siblings
+    const front = await move(c, { parentId: null, index: 0 });
+    expect(front.statusCode).toBe(200);
+    expect((await childrenOf(null))[0]).toBe(c);
+
+    // reparent B under A at index 0 → before D
+    const under = await move(b, { parentId: a, index: 0 });
+    expect(under.statusCode).toBe(200);
+    expect(await childrenOf(a)).toEqual([b, d]);
+
+    // append when index omitted
+    const append = await move(c, { parentId: a });
+    expect(append.statusCode).toBe(200);
+    expect(await childrenOf(a)).toEqual([b, d, c]);
+
+    // back to root
+    const toRoot = await move(d, { parentId: null });
+    expect(toRoot.statusCode).toBe(200);
+    expect((await prisma.page.findUnique({ where: { id: d } }))?.parentId).toBeNull();
+
+    // cycle: A under its descendant B (move + PATCH), and under itself
+    for (const target of [b, a]) {
+      const res = await move(a, { parentId: target });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.code).toBe("INVALID_PARENT");
+    }
+    const patchCycle = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/pages/${a}`,
+      headers: { cookie: editorCookie },
+      payload: { parentId: b },
+    });
+    expect(patchCycle.statusCode).toBe(400);
+    expect((await prisma.page.findUnique({ where: { id: a } }))?.parentId).toBeNull();
+
+    // index out of range
+    expect((await move(b, { parentId: a, index: 99 })).statusCode).toBe(400);
+    expect((await move(b, { parentId: a, index: -1 })).statusCode).toBe(400);
+
+    // parent in another space
+    const other = await app.inject({
+      method: "POST",
+      url: "/api/v1/spaces",
+      headers: { cookie: adminCookie },
+      payload: { name: "Other", slug: `pages-other-${stamp}` },
+    });
+    expect(other.statusCode).toBe(201);
+    const otherSpaceId = other.json().space.id as string;
+    const adminUser = await prisma.user.findUniqueOrThrow({
+      where: { email: adminEmail },
+    });
+    const foreign = await prisma.page.create({
+      data: {
+        spaceId: otherSpaceId,
+        title: "foreign",
+        createdById: adminUser.id,
+        updatedById: adminUser.id,
+      },
+    });
+    const cross = await move(b, { parentId: foreign.id });
+    expect(cross.statusCode).toBe(400);
+    expect(cross.json().error.code).toBe("INVALID_PARENT");
+    await prisma.page.deleteMany({ where: { spaceId: otherSpaceId } });
+    await prisma.spaceMember.deleteMany({ where: { spaceId: otherSpaceId } });
+    await prisma.space.deleteMany({ where: { id: otherSpaceId } });
+
+    // viewer 403, outsider 404
+    expect((await move(b, { parentId: null }, viewerCookie)).statusCode).toBe(403);
+    expect((await move(b, { parentId: null }, outsiderCookie)).statusCode).toBe(404);
+
+    // move never writes version snapshots
+    expect(
+      await prisma.pageVersion.count({ where: { pageId: { in: [a, b, c, d] } } }),
+    ).toBe(0);
   });
 });

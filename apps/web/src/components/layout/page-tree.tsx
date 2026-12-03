@@ -1,9 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { FileText, Plus } from "lucide-react";
+import { FileText, MoreHorizontal, Plus } from "lucide-react";
+import type { PageSummary } from "@kb/shared";
 
 import { CreatePageDialog } from "@/components/layout/create-page-dialog";
+import { MovePageDialog } from "@/components/layout/move-page-dialog";
 import { useOptionalWorkspace } from "@/components/layout/workspace-context";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -13,6 +15,7 @@ import { cn } from "@/lib/utils";
 export function PageTree() {
   const workspace = useOptionalWorkspace();
   const [createOpen, setCreateOpen] = useState(false);
+  const [movingPage, setMovingPage] = useState<PageSummary | null>(null);
 
   const rows = useMemo(() => {
     if (!workspace) return [];
@@ -55,7 +58,7 @@ export function PageTree() {
             {rows.map(({ page, depth }) => {
               const active = page.id === activePageId;
               return (
-                <li key={page.id}>
+                <li key={page.id} className="group relative">
                   <button
                     type="button"
                     onClick={() => onSelectPage(page.id)}
@@ -75,6 +78,17 @@ export function PageTree() {
                     />
                     <span className="truncate">{page.title}</span>
                   </button>
+                  {canEdit ? (
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`移动「${page.title}」`}
+                      className="absolute top-1/2 right-1 size-6 -translate-y-1/2 rounded-md opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+                      onClick={() => setMovingPage(page)}
+                    >
+                      <MoreHorizontal className="size-3.5" />
+                    </Button>
+                  ) : null}
                 </li>
               );
             })}
@@ -82,6 +96,14 @@ export function PageTree() {
         )}
       </ScrollArea>
 
+      {canEdit && workspace ? (
+        <MovePageDialog
+          page={movingPage}
+          onOpenChange={(open) => {
+            if (!open) setMovingPage(null);
+          }}
+        />
+      ) : null}
       {canEdit && workspace ? (
         <CreatePageDialog
           open={createOpen}

@@ -21,6 +21,8 @@ import { UserMentionList, type UserMentionListRef } from "./user-mention-list";
 export type UserMentionCandidate = {
   id: string;
   label: string;
+  /** Shown in the `@` picker; falls back to the label's initial (T-13). */
+  avatarUrl?: string | null;
 };
 
 export type UserMentionStorage = {

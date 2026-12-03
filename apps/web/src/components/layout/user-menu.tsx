@@ -6,22 +6,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApiError } from "@kb/api-client";
 import type { PublicUser } from "@kb/shared";
-import { Bell, LogIn, LogOut } from "lucide-react";
+import { Bell, LogIn, LogOut, UserRound } from "lucide-react";
 
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { api } from "@/lib/api";
+import { ME_UPDATED_EVENT } from "@/lib/profile";
+import { initialOf } from "@/lib/user-initial";
 import { cn } from "@/lib/utils";
 
 const PANEL_MIN_WIDTH = 200;
 const PANEL_GAP = 6;
 
 type PanelCoords = { top: number; left: number };
-
-function initialsFromName(name: string | undefined): string {
-  const t = name?.trim();
-  if (!t) return "?";
-  return t.slice(0, 1).toUpperCase();
-}
 
 type UserMenuProps = {
   className?: string;
@@ -67,6 +63,18 @@ export function UserMenu({ className, align = "end" }: UserMenuProps) {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // Profile page edits (T-12) update the menu in place, no reload.
+  useEffect(() => {
+    function onMeUpdated(e: Event) {
+      const next = (e as CustomEvent<PublicUser>).detail;
+      if (!next) return;
+      setUser(next);
+      setAuthed(true);
+    }
+    window.addEventListener(ME_UPDATED_EVENT, onMeUpdated);
+    return () => window.removeEventListener(ME_UPDATED_EVENT, onMeUpdated);
   }, []);
 
   function updateCoords() {
@@ -147,6 +155,15 @@ export function UserMenu({ className, align = "end" }: UserMenuProps) {
                   </p>
                 </div>
                 <Link
+                  href="/settings/profile"
+                  role="menuitem"
+                  className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted"
+                  onClick={() => setOpen(false)}
+                >
+                  <UserRound className="size-3.5 text-muted-foreground" />
+                  个人资料
+                </Link>
+                <Link
                   href="/settings/notifications"
                   role="menuitem"
                   className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted"
@@ -193,8 +210,11 @@ export function UserMenu({ className, align = "end" }: UserMenuProps) {
         onClick={() => setOpen((v) => !v)}
       >
         <Avatar size="sm">
+          {authed && user?.avatarUrl ? (
+            <AvatarImage src={user.avatarUrl} alt="" />
+          ) : null}
           <AvatarFallback className="bg-muted text-[11px]">
-            {authed ? initialsFromName(user?.displayName) : "?"}
+            {authed ? initialOf(user?.displayName) : "?"}
           </AvatarFallback>
         </Avatar>
       </button>

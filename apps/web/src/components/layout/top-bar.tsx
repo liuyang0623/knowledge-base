@@ -30,12 +30,19 @@ export function TopBar({
   const { theme, toggleTheme } = useTheme();
   const workspace = useOptionalWorkspace();
 
+  // relative z-40: backdrop-filter makes the header its own stacking context, so the
+  // search dropdown's z-50 only counts if the header itself sits above the editor
+  // toolbar (sticky z-20) and the glass right rail. Dialogs/sheets (fixed z-50) stay on top.
   return (
-    <header className="kb-glass-bar flex h-[52px] shrink-0 items-center gap-3 border-b border-border/80 px-4">
+    <header className="kb-glass-bar relative z-40 flex h-[52px] shrink-0 items-center gap-3 border-b border-border/80 px-4">
       <div className="flex min-w-0 items-center gap-2">
-        <span className="shrink-0 text-[15px] font-semibold tracking-tight text-foreground">
+        <Link
+          href="/"
+          aria-label="返回首页"
+          className="shrink-0 rounded-lg text-[15px] font-semibold tracking-tight text-foreground hover:opacity-80"
+        >
           Knowledge
-        </span>
+        </Link>
         <span className="text-muted-foreground">/</span>
         <Link
           href="/spaces"

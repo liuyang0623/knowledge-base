@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import {
+  BROKEN_PAGE_LINK_LABEL,
   DocumentEditor,
   contentEqualsIgnoringSignedSrc,
   triggerPageLinkSuggest,
@@ -96,6 +97,7 @@ export function PageBodyEditor({
       (workspace?.members ?? []).map((m) => ({
         id: m.userId,
         label: m.user.displayName,
+        avatarUrl: m.user.avatarUrl,
       })),
     [workspace?.members],
   );
@@ -107,6 +109,16 @@ export function PageBodyEditor({
     },
     [workspace],
   );
+
+  // All live pages incl. the current one — self-links must not render as broken (T-53).
+  const livePageIds = useMemo(
+    () => new Set((workspace?.pages ?? []).map((p) => p.id)),
+    [workspace?.pages],
+  );
+
+  const onBrokenLink = useCallback(() => {
+    toast.error(`${BROKEN_PAGE_LINK_LABEL}，链接已失效`);
+  }, []);
 
   const insertPageLinkTrigger = () => {
     const ed = editorRef.current;
@@ -312,6 +324,8 @@ export function PageBodyEditor({
           onEditorReady={onEditorReady}
           pageLinkCandidates={pageLinkCandidates}
           onOpenPage={onOpenPage}
+          livePageIds={workspace ? livePageIds : undefined}
+          onBrokenLink={onBrokenLink}
           mentionCandidates={mentionCandidates}
         />
       </article>

@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { Prisma } from "@prisma/client";
-import { createPageSchema, updatePageSchema } from "@kb/shared";
+import { createPageSchema, movePageSchema, updatePageSchema } from "@kb/shared";
 import { prisma } from "../lib/prisma.js";
 import { requireUser } from "../lib/session.js";
 import { AppError, errorBody } from "../lib/errors.js";
@@ -12,13 +12,21 @@ import { toPageDetail, toPageSummary } from "../lib/public-page.js";
 import {
   toPageVersionDetail,
   toPageVersionSummary,
+  versionAuthorSelect,
 } from "../lib/public-page-version.js";
 import { syncPageLinksFromContent } from "../lib/page-links.js";
+import {
+  PAGE_VERSION_RETENTION,
+  addPageVersion,
+  prunePageVersions,
+  writeEditSnapshot,
+} from "../lib/page-versions.js";
 import { buildPageSearchText } from "../lib/tiptap-plain-text.js";
 import { safeCreateNotification } from "../lib/notifications.js";
 import { diffUserMentionIds } from "../lib/user-mentions.js";
 
-const PAGE_VERSIONS_LIST_LIMIT = 50;
+/** List limit equals retention, so every kept version is reachable (T-103). */
+const PAGE_VERSIONS_LIST_LIMIT = PAGE_VERSION_RETENTION;
 
 function sendAppError(
   reply: { status: (code: number) => { send: (body: unknown) => unknown } },
@@ -44,6 +52,29 @@ async function assertValidParent(
   });
   if (!parent) {
     throw new AppError("INVALID_PARENT", "Parent page not found in this space", 400);
+  }
+}
+
+/** Reject moving a page under itself or any of its descendants (would create a cycle). */
+async function assertNotDescendant(
+  spaceId: string,
+  pageId: string,
+  newParentId: string | null | undefined,
+) {
+  let cursor: string | null | undefined = newParentId;
+  for (let depth = 0; cursor && depth < 1000; depth++) {
+    if (cursor === pageId) {
+      throw new AppError(
+        "INVALID_PARENT",
+        "Page cannot be moved under itself or its descendants",
+        400,
+      );
+    }
+    const node: { parentId: string | null } | null = await prisma.page.findFirst({
+      where: { id: cursor, spaceId, deletedAt: null },
+      select: { parentId: true },
+    });
+    cursor = node?.parentId;
   }
 }
 
@@ -177,14 +208,15 @@ export const pagesRoutes: FastifyPluginAsync = async (app) => {
 
         const rows = await prisma.pageVersion.findMany({
           where: { pageId: page.id },
-          orderBy: { createdAt: "desc" },
+          // Same order as retention pruning.
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take: PAGE_VERSIONS_LIST_LIMIT,
         });
         const userIds = [...new Set(rows.map((r) => r.createdById))];
         const users = userIds.length
           ? await prisma.user.findMany({
               where: { id: { in: userIds } },
-              select: { id: true, displayName: true },
+              select: versionAuthorSelect,
             })
           : [];
         const usersById = new Map(users.map((u) => [u.id, u]));
@@ -213,7 +245,7 @@ export const pagesRoutes: FastifyPluginAsync = async (app) => {
         }
         const author = await prisma.user.findUnique({
           where: { id: row.createdById },
-          select: { id: true, displayName: true },
+          select: versionAuthorSelect,
         });
         const usersById = new Map(
           author ? [[author.id, author] as const] : [],
@@ -241,13 +273,11 @@ export const pagesRoutes: FastifyPluginAsync = async (app) => {
         }
 
         const page = await prisma.$transaction(async (tx) => {
-          await tx.pageVersion.create({
-            data: {
-              pageId: existing.id,
-              title: existing.title,
-              contentJson: existing.contentJson as Prisma.InputJsonValue,
-              createdById: user.id,
-            },
+          await addPageVersion(tx, "restore", {
+            pageId: existing.id,
+            title: existing.title,
+            contentJson: existing.contentJson,
+            userId: user.id,
           });
 
           const updated = await tx.page.update({
@@ -270,19 +300,76 @@ export const pagesRoutes: FastifyPluginAsync = async (app) => {
             tx,
           });
 
-          await tx.pageVersion.create({
-            data: {
-              pageId: updated.id,
-              title: updated.title,
-              contentJson: updated.contentJson as Prisma.InputJsonValue,
-              createdById: user.id,
-            },
+          await addPageVersion(tx, "restore", {
+            pageId: updated.id,
+            title: updated.title,
+            contentJson: updated.contentJson,
+            userId: user.id,
           });
+          // Both restore rows are in; prune once (T-103).
+          await prunePageVersions(tx, updated.id);
 
           return updated;
         });
 
         return { page: toPageDetail(page) };
+      } catch (err) {
+        return sendAppError(reply, err);
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    "/pages/:id/move",
+    async (request, reply) => {
+      try {
+        const user = await requireUser(request);
+        const existing = await loadActivePage(request.params.id);
+        await requireSpaceEditor(existing.spaceId, user.id);
+        const body = movePageSchema.parse(request.body);
+
+        await assertValidParent(existing.spaceId, body.parentId, existing.id);
+        await assertNotDescendant(existing.spaceId, existing.id, body.parentId);
+
+        const pages = await prisma.$transaction(async (tx) => {
+          const siblings = await tx.page.findMany({
+            where: {
+              spaceId: existing.spaceId,
+              parentId: body.parentId,
+              deletedAt: null,
+              id: { not: existing.id },
+            },
+            orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+          });
+          const index = body.index ?? siblings.length;
+          if (index > siblings.length) {
+            throw new AppError("VALIDATION_ERROR", "index out of range", 400);
+          }
+          const ordered = [...siblings];
+          ordered.splice(index, 0, existing);
+
+          const changed: string[] = [];
+          for (const [i, p] of ordered.entries()) {
+            if (p.id === existing.id) {
+              await tx.page.update({
+                where: { id: p.id },
+                data: { parentId: body.parentId, sortOrder: i, updatedById: user.id },
+              });
+              changed.push(p.id);
+            } else if (p.sortOrder !== i) {
+              await tx.page.update({
+                where: { id: p.id },
+                data: { sortOrder: i },
+              });
+              changed.push(p.id);
+            }
+          }
+          return tx.page.findMany({
+            where: { id: { in: changed } },
+            orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+          });
+        });
+        return { pages: pages.map(toPageSummary) };
       } catch (err) {
         return sendAppError(reply, err);
       }
@@ -302,6 +389,7 @@ export const pagesRoutes: FastifyPluginAsync = async (app) => {
 
       if (body.parentId !== undefined) {
         await assertValidParent(existing.spaceId, body.parentId, existing.id);
+        await assertNotDescendant(existing.spaceId, existing.id, body.parentId);
       }
 
       const shouldRefreshSearch =
@@ -329,9 +417,9 @@ export const pagesRoutes: FastifyPluginAsync = async (app) => {
       };
 
       // Snapshot when content changes and/or draft → published (once per request).
-      const shouldSnapshot =
-        body.contentJson !== undefined ||
-        (body.status === "published" && existing.status !== "published");
+      const isPublishing =
+        body.status === "published" && existing.status !== "published";
+      const shouldSnapshot = body.contentJson !== undefined || isPublishing;
 
       const page =
         body.contentJson !== undefined || shouldSnapshot
@@ -349,14 +437,19 @@ export const pagesRoutes: FastifyPluginAsync = async (app) => {
                 });
               }
               if (shouldSnapshot) {
-                await tx.pageVersion.create({
-                  data: {
-                    pageId: updated.id,
-                    title: updated.title,
-                    contentJson: updated.contentJson as Prisma.InputJsonValue,
-                    createdById: user.id,
-                  },
-                });
+                const snapshot = {
+                  pageId: updated.id,
+                  title: updated.title,
+                  contentJson: updated.contentJson,
+                  userId: user.id,
+                };
+                // Publish snapshots never merge; edits merge within the window (T-103).
+                if (isPublishing) {
+                  await addPageVersion(tx, "publish", snapshot);
+                  await prunePageVersions(tx, updated.id);
+                } else {
+                  await writeEditSnapshot(tx, snapshot);
+                }
               }
               return updated;
             })
