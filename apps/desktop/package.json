@@ -1,0 +1,18 @@
+{
+  "name": "@kb/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tauri 2 desktop shell — loads the same Web UI",
+  "type": "module",
+  "scripts": {
+    "dev": "node ./scripts/run-tauri.mjs dev",
+    "build": "node ./scripts/run-tauri.mjs build",
+    "tauri": "node ./scripts/run-tauri.mjs"
+  },
+  "dependencies": {
+    "@tauri-apps/plugin-opener": "^2.5.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

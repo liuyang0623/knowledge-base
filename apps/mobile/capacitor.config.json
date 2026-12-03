@@ -1,0 +1,17 @@
+{
+  "appId": "com.kb.mobile",
+  "appName": "Knowledge Base",
+  "webDir": "www",
+  "server": {
+    "url": "http://localhost:3000",
+    "cleartext": true
+  },
+  "ios": {
+    "contentInset": "never",
+    "zoomEnabled": false
+  },
+  "zoomEnabled": false,
+  "android": {
+    "allowMixedContent": true
+  }
+}

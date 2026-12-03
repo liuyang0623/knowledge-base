@@ -1,0 +1,8 @@
+/* Shared design tokens (Apple Notes-inspired). Apps may override via CSS variables. */
+:root {
+  --kb-system-blue: #007aff;
+  --kb-system-blue-dark: #0a84ff;
+  --kb-surface: #f5f5f7;
+  --kb-surface-elevated: #ffffff;
+  --kb-separator: rgba(60, 60, 67, 0.12);
+}

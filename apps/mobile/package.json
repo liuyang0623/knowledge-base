@@ -1,0 +1,24 @@
+{
+  "name": "@kb/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Capacitor 7 mobile shell — wraps the same Web UI",
+  "type": "module",
+  "scripts": {
+    "dev": "node ./scripts/run-cap.mjs open",
+    "dev:ios": "node ./scripts/run-cap.mjs open ios",
+    "dev:android": "node ./scripts/run-cap.mjs open android",
+    "sync": "node ./scripts/run-cap.mjs sync",
+    "cap": "node ./scripts/run-cap.mjs",
+    "check": "node ./scripts/ensure-toolchain.mjs",
+    "doctor": "node ./scripts/ensure-toolchain.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/core": "^7.4.3",
+    "@capacitor/ios": "^7.4.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.3"
+  }
+}

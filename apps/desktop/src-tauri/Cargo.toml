@@ -1,0 +1,26 @@
+[package]
+name = "kb-desktop"
+version = "0.1.0"
+description = "Knowledge Base desktop shell (Tauri 2)"
+authors = ["Knowledge Base"]
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "kb_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+url = "2"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true

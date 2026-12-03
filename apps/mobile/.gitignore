@@ -1,0 +1,5 @@
+node_modules/
+.DS_Store
+ios/
+# android/ is committed as the default generated platform; keep IDE/local noise out via android/.gitignore
+*.log

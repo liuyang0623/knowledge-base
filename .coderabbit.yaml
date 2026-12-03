@@ -1,0 +1,28 @@
+# CodeRabbit — public repo review defaults
+# Docs: https://docs.coderabbit.ai/guides/configure-coderabbit
+
+language: "zh-CN"
+
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: true
+  path_filters:
+    - "!**/node_modules/**"
+    - "!**/.next/**"
+    - "!**/dist/**"
+    - "!**/.docker-data/**"
+    - "!**/pnpm-lock.yaml"
+    - "!**/*.tsbuildinfo"
+    - "!apps/web/public/**"
+    - "!.superdesign/**"
+    - "!.superdesign-config/**"
+
+chat:
+  auto_reply: true
+
+knowledge_base:
+  opt_out: false

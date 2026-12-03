@@ -1,0 +1,54 @@
+schema: spec-driven
+# Keep OpenSpec skills in this repo for the team (when using `openspec init --scope project`).
+skillsScope: project
+
+context: |
+  Project: Knowledge Base — block-editor team wiki (Notion-like).
+  Product docs (source of truth for product intent):
+    - docs/PRD.md (v0.2)
+    - docs/TECH_SELECTION.md (v0.1)
+  Stack (locked for MVP unless a change explicitly revises TECH_SELECTION):
+    - Web: Next.js (App Router) + React + TypeScript + Tailwind/shadcn
+    - Editor: Tiptap (document JSON as source of truth)
+    - API: Node.js + Fastify + Zod + Prisma
+    - DB: PostgreSQL 16; Redis for queues; S3-compatible object storage (MinIO/OSS)
+    - Desktop: Tauri 2 wrapping the same Web app
+    - Mobile: Capacitor (or PWA first); App Push is phase 2
+  Architecture rules:
+    - One Web implementation is canonical; desktop/mobile are shells.
+    - Page body is Tiptap JSON; comments/versions/notifications are side tables.
+    - Notifications: domain events → notification records → channel adapters
+      (in_app + email in MVP; app_push later; WeChat/IM optional phase 3).
+    - AuthZ always enforced on the server (space roles: admin/editor/viewer).
+  Delivery style:
+    - Prefer small vertical changes (one capability) over mega-proposals.
+    - MVP conflict model: last-write-wins + version snapshots; no Yjs yet.
+  Language: write OpenSpec artifacts in Chinese unless a change needs English API names.
+
+rules:
+  proposal:
+    - Keep proposals under ~500 Chinese characters for the "why" section when possible; put detail in specs/design.
+    - Explicitly list Non-goals and which PRD IDs (F-*) this change covers.
+    - Call out impact on Web / desktop / mobile if any.
+  specs:
+    - Requirements MUST be testable (Scenario with WHEN/THEN).
+    - Prefer ADDED/MODIFIED/REMOVED deltas against openspec/specs/.
+    - Reference PRD requirement IDs when they exist.
+  design:
+    - Only create design.md when the change touches data model, auth, sync, or notifications fan-out.
+    - Align with docs/TECH_SELECTION.md; if diverging, say why in the design.
+  tasks:
+    - Tasks should be vertically sliced and checkable in one sitting.
+    - End tasks that change schema with "run migrate + note rollback".
+    - Include a verification task (manual or automated) before marking the change done.
+
+operations:
+  apply:
+    guidance:
+      - Do not expand scope beyond tasks.md; open a new change instead.
+      - Prefer updating packages/editor and shared Zod schemas over duplicating logic in apps.
+      - Keep secrets in env examples only; never commit real credentials.
+  archive:
+    guidance:
+      - Merge delta specs into openspec/specs/ so main specs match shipped behavior.
+      - After archive, mention any PRD checkbox/milestone that should be updated.

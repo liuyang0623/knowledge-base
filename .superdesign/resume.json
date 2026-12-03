@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "targets": {
+    "kb-desktop-shell": {
+      "title": "Knowledge Base Desktop Shell",
+      "projectId": "42f86c40-fd41-4fea-8ca3-ee2c5e9ad011",
+      "activeDraftId": "0f15d8e7-a060-4823-829c-c75b57b89b6f",
+      "canvas": "https://superdesign.dev/teams/031bee54-b92f-4975-8d15-af8131723b04/projects/42f86c40-fd41-4fea-8ca3-ee2c5e9ad011",
+      "preview": "https://p.superdesign.dev/draft/0f15d8e7-a060-4823-829c-c75b57b89b6f",
+      "contextFiles": [".superdesign/design-system.md"],
+      "notes": "Apple-inspired direction; A/C collapsible right rail.",
+      "mobileDrafts": {
+        "list": "04e091f3-f5ee-4e68-ba9a-82dfdf88dc04",
+        "detail": "18c741dd-1604-45e4-8ea7-fd9e6baedae7",
+        "sheet": "51c1852c-9fcd-4e5a-8ddd-019ad559a6e5"
+      }
+    }
+  }
+}

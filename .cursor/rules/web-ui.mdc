@@ -1,0 +1,15 @@
+---
+description: Web UI interaction conventions (confirm dialogs, components)
+globs: apps/web/**/*.{tsx,ts,jsx,js}
+alwaysApply: false
+---
+
+# Web UI
+
+Follow `docs/WEB_UI.md` and root `AGENTS.md`.
+
+- Never use `window.confirm`, `window.alert`, or `window.prompt` in product UI.
+- Use `ConfirmDialog` from `@/components/ui/confirm-dialog` for destructive/irreversible confirms (archive, remove member, leave space, delete, etc.).
+- Action / API feedback: use `toast` from `@/components/ui/message-toast`. Never put transient errors as red `<p>` / banners in the page body between sections.
+- On confirm failure: close the dialog and `toast.error(...)`; do not leave sticky dialog errors that invite spam clicks.
+- Keep primitives in `components/ui/*`; page files compose them.

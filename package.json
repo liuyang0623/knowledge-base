@@ -1,0 +1,39 @@
+{
+  "name": "knowledge-base",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Block-based team knowledge base (Web / Desktop / Mobile)",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "bash scripts/dev.sh",
+    "demo": "bash scripts/demo.sh",
+    "db:seed": "pnpm --filter @kb/api db:seed",
+    "dev": "pnpm -r --parallel --filter @kb/web --filter @kb/api run dev",
+    "dev:web": "pnpm --filter @kb/web dev",
+    "dev:api": "pnpm --filter @kb/api dev",
+    "dev:desktop": "pnpm --filter @kb/desktop dev",
+    "dev:mobile": "pnpm --filter @kb/mobile dev",
+    "dev:ios": "pnpm --filter @kb/mobile dev:ios",
+    "dev:android": "pnpm --filter @kb/mobile dev:android",
+    "dev:worker:notification-email": "pnpm --filter @kb/api run worker:notification-email",
+    "build": "pnpm -r --filter @kb/shared --filter @kb/api-client --filter @kb/ui --filter @kb/editor --filter @kb/api --filter @kb/web run build",
+    "lint": "pnpm -r --if-present run lint",
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "test": "pnpm -r --if-present run test",
+    "db:generate": "pnpm --filter @kb/api db:generate",
+    "db:migrate": "pnpm --filter @kb/api db:migrate",
+    "db:deploy": "pnpm --filter @kb/api exec prisma migrate deploy",
+    "db:push": "pnpm --filter @kb/api db:push",
+    "docker:up": "docker compose up -d postgres redis minio",
+    "docker:minio": "docker compose up -d minio",
+    "s3:ensure-bucket": "pnpm --filter @kb/api exec node scripts/ensure-s3-bucket.mjs",
+    "docker:down": "docker compose down"
+  },
+  "devDependencies": {
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.3"
+  }
+}

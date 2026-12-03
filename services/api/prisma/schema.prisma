@@ -1,0 +1,255 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SpaceRole {
+  admin
+  editor
+  viewer
+}
+
+enum PageStatus {
+  draft
+  published
+}
+
+enum FileStatus {
+  pending
+  ready
+}
+
+model User {
+  id              String    @id @default(uuid()) @db.Uuid
+  email           String    @unique
+  passwordHash    String?   @map("password_hash")
+  displayName     String    @map("display_name")
+  avatarUrl       String?   @map("avatar_url")
+  emailVerifiedAt DateTime? @map("email_verified_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  sessions          Session[]
+  oauthAccounts     OauthAccount[]
+  memberships       SpaceMember[]
+  createdPages      Page[]           @relation("PageCreatedBy")
+  updatedPages      Page[]           @relation("PageUpdatedBy")
+  comments          Comment[]
+  commentMentions   CommentMention[]
+  notifications     Notification[]
+  notificationPrefs NotificationPreference?
+  uploadedFiles     FileObject[]
+
+  @@map("users")
+}
+
+model EmailVerificationChallenge {
+  id         String    @id @default(uuid()) @db.Uuid
+  email      String
+  codeHash   String    @map("code_hash")
+  purpose    String    @default("register")
+  expiresAt  DateTime  @map("expires_at")
+  attempts   Int       @default(0)
+  consumedAt DateTime? @map("consumed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([email, purpose, createdAt])
+  @@map("email_verification_challenges")
+}
+
+model OauthAccount {
+  id             String   @id @default(uuid()) @db.Uuid
+  provider       String
+  providerUserId String   @map("provider_user_id")
+  userId         String   @map("user_id") @db.Uuid
+  rawProfile     Json?    @map("raw_profile")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerUserId])
+  @@index([userId])
+  @@map("oauth_accounts")
+}
+
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  tokenHash String   @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Space {
+  id          String    @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String    @unique
+  description String?
+  archivedAt  DateTime? @map("archived_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  members SpaceMember[]
+  pages   Page[]
+  files   FileObject[]
+
+  @@map("spaces")
+}
+
+model SpaceMember {
+  spaceId   String    @map("space_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  role      SpaceRole @default(viewer)
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([spaceId, userId])
+  @@map("space_members")
+}
+
+model Page {
+  id          String     @id @default(uuid()) @db.Uuid
+  spaceId     String     @map("space_id") @db.Uuid
+  parentId    String?    @map("parent_id") @db.Uuid
+  title       String
+  status      PageStatus @default(draft)
+  contentJson Json       @default("{}") @map("content_json")
+  /** title + plain body for ILIKE / pg_trgm search; not exposed in API */
+  searchText  String     @default("") @map("search_text") @db.Text
+  sortOrder   Int        @default(0) @map("sort_order")
+  createdById String     @map("created_by_id") @db.Uuid
+  updatedById String     @map("updated_by_id") @db.Uuid
+  deletedAt   DateTime?  @map("deleted_at")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+
+  space     Space          @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  parent    Page?          @relation("PageTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children  Page[]         @relation("PageTree")
+  createdBy User           @relation("PageCreatedBy", fields: [createdById], references: [id])
+  updatedBy User           @relation("PageUpdatedBy", fields: [updatedById], references: [id])
+  linksOut  PageLink[]     @relation("LinkFrom")
+  linksIn   PageLink[]     @relation("LinkTo")
+  comments  Comment[]
+  versions  PageVersion[]
+
+  @@index([spaceId, parentId])
+  @@index([spaceId, deletedAt])
+  @@map("pages")
+}
+
+model PageLink {
+  id         String   @id @default(uuid()) @db.Uuid
+  fromPageId String   @map("from_page_id") @db.Uuid
+  toPageId   String   @map("to_page_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  fromPage Page @relation("LinkFrom", fields: [fromPageId], references: [id], onDelete: Cascade)
+  toPage   Page @relation("LinkTo", fields: [toPageId], references: [id], onDelete: Cascade)
+
+  @@unique([fromPageId, toPageId])
+  @@map("page_links")
+}
+
+model Comment {
+  id        String   @id @default(uuid()) @db.Uuid
+  pageId    String   @map("page_id") @db.Uuid
+  authorId  String   @map("author_id") @db.Uuid
+  body      String
+  parentId  String?  @map("parent_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  page     Page             @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  author   User             @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  parent   Comment?         @relation("CommentThread", fields: [parentId], references: [id], onDelete: Cascade)
+  replies  Comment[]        @relation("CommentThread")
+  mentions CommentMention[]
+
+  @@index([pageId])
+  @@map("comments")
+}
+
+model CommentMention {
+  commentId String   @map("comment_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([commentId, userId])
+  @@index([userId])
+  @@map("comment_mentions")
+}
+
+model PageVersion {
+  id          String   @id @default(uuid()) @db.Uuid
+  pageId      String   @map("page_id") @db.Uuid
+  title       String
+  contentJson Json     @map("content_json")
+  createdById String   @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([pageId, createdAt])
+  @@map("page_versions")
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  type      String
+  title     String
+  body      String?
+  payload   Json      @default("{}")
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  userId      String  @id @map("user_id") @db.Uuid
+  inApp       Boolean @default(true) @map("in_app")
+  email       Boolean @default(true)
+  webPush     Boolean @default(false) @map("web_push")
+  appPush     Boolean @default(false) @map("app_push")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+model FileObject {
+  id           String     @id @default(uuid()) @db.Uuid
+  spaceId      String     @map("space_id") @db.Uuid
+  key          String     @unique
+  mimeType     String     @map("mime_type")
+  sizeBytes    Int        @map("size_bytes")
+  status       FileStatus @default(pending)
+  uploadedById String     @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  space      Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  uploadedBy User  @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+
+  @@index([spaceId, status])
+  @@map("files")
+}
