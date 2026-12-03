@@ -62,8 +62,10 @@
 
 | 文件 | 作用 |
 |---|---|
-| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | PR / push 到 `main`：install → generate → lint → typecheck → test → build |
+| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | PR / push 到 `main`：install → generate → lint → typecheck → migrate → test → build；job 内起 Postgres 16 与 Redis 7 服务 |
 | [`.github/workflows/codeql.yml`](../.github/workflows/codeql.yml) | （可选）周更 + PR 安全扫描，公开仓免费额度通常够用 |
+
+同一次推送会出现 **CI** 与 **CodeQL** 两条运行记录：它们是两个独立 workflow，都在 push 到 `main` 时触发，不是重复执行。
 
 ### 3.2 本地等价命令
 
@@ -71,12 +73,15 @@
 pnpm install --frozen-lockfile
 pnpm db:generate          # 需要 DATABASE_URL（可用 .env.example 值）
 pnpm lint
-pnpm typecheck
-pnpm test
+pnpm typecheck            # apps/web 会先运行 next typegen
+pnpm --filter @kb/api exec prisma migrate deploy
+pnpm test                 # 有 DATABASE_URL 时运行 API 集成测试
 pnpm build
 ```
 
-CI 里使用 dummy `DATABASE_URL` 仅用于 `prisma generate`，**不**起真实数据库。
+- **数据库**：CI 的 `services.postgres`（`postgres:16-alpine`，用户 / 密码 / 库名均与 `docker-compose.yml` 一致）每次都是空库，测试前执行 `migrate deploy`。集成测试只要设置了 `DATABASE_URL` 就会运行（`describe.runIf(hasDb)`），所以数据库必须存在。
+- **Redis**：`services.redis`（`redis:7-alpine`）。没有 `REDIS_URL` 时邮件入队测试会被跳过，其余测试不受影响。
+- **路由类型**：`LayoutProps` / `PageProps` 等全局类型由 Next 生成在 `apps/web/.next/types/`（已被 git 忽略）。本地开着 `next dev` 时总是存在，干净的 CI 环境中需要先 `next typegen`，否则 typecheck 报 `Cannot find name 'LayoutProps'`。
 
 ### 3.3 分钟与缓存
 

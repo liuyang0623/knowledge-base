@@ -622,7 +622,7 @@ model PagePermission {
 | 端到端（新增） | Playwright：两个浏览器上下文协同编辑；分享链接匿名访问 |
 | 真机 | iOS / Android 推送到达、点击深链、冷启动 |
 
-**CI 现状需要先修**：`.github/workflows/ci.yml` 设置了 `DATABASE_URL` 但没有 Postgres 服务，集成测试会尝试连接并失败；Web lint 仍有一期遗留的 `react-hooks/set-state-in-effect` 等报错。二期开始前建议先做一个 CI 修复变更：加入 `services: postgres` 并运行迁移，清理或按规则豁免 lint 遗留问题。
+**CI 已修复（2026-12-03，原建议 T-205）**：Web lint 遗留的 react-hooks 报错已清零；`apps/web` 的 `typecheck` 先跑 `next typegen` 生成路由类型；`ci.yml` 加入 Postgres 16 与 Redis 7 服务并在测试前执行 `prisma migrate deploy`。二期新增的集成测试直接在 CI 中运行。
 
 ### 11.2 部署
 
@@ -650,7 +650,7 @@ meilisearch:  # 可选，profiles: [search]
 
 | 顺序 | 任务 | 内容 | Depends |
 |---|---|---|---|
-| 0 | T-205（建议） | CI 修复：Postgres 服务、迁移、lint 遗留 | — |
+| 0 | ~~T-205（建议）~~ | CI 修复：Postgres 服务、迁移、lint 遗留（**已完成**，见 §11.1） | — |
 | 1 | **T-200** | `push_devices` + 注册 / 注销接口；设备绑定会话 | T-80、T-123 |
 | 2 | T-206（建议） | `notification_deliveries` + 统一扇出入口 `fanOutNotification` | T-200 |
 | 3 | **T-201** | 推送工人 + APNs / FCM 适配器（内存实现测试） | T-206 |
@@ -671,7 +671,6 @@ meilisearch:  # 可选，profiles: [search]
 依赖关系：
 
 ```text
-T-205(CI)
 T-200 → T-206 → T-201 → T-202
    └──────────────┐      └→ T-203
 T-123 ─→ T-204 ◀─┘
