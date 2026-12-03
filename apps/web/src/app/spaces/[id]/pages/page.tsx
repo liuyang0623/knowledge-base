@@ -5,7 +5,6 @@ import {
   FormEvent,
   Suspense,
   useCallback,
-  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -17,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/message-toast";
+import { useKeyedResource } from "@/hooks/use-keyed-resource";
 import { buildPageTreeRows } from "@/lib/page-tree";
 import { spaceRoleLabel } from "@/lib/space-role-label";
 
@@ -94,15 +94,49 @@ export default function SpacePagesPage() {
   );
 }
 
+type PagesData = {
+  spaceName: string;
+  pages: PageSummary[];
+  myRole: SpaceRole | null;
+};
+
 function SpacePagesInner() {
   const params = useParams<{ id: string }>();
   const spaceId = params.id;
   const router = useRouter();
 
-  const [pages, setPages] = useState<PageSummary[]>([]);
-  const [spaceName, setSpaceName] = useState("");
-  const [myRole, setMyRole] = useState<SpaceRole | null>(null);
-  const [loading, setLoading] = useState(true);
+  const fetchPageData = useCallback(async (): Promise<PagesData> => {
+    const [spaceRes, pagesRes, membersRes, meRes] = await Promise.all([
+      api.getSpace(spaceId),
+      api.listPages(spaceId),
+      api.listSpaceMembers(spaceId),
+      api.me(),
+    ]);
+    const mine = membersRes.members.find((m) => m.userId === meRes.user.id);
+    return {
+      spaceName: spaceRes.space.name,
+      pages: pagesRes.pages,
+      myRole: mine?.role ?? null,
+    };
+  }, [spaceId]);
+
+  const handleLoadError = useCallback(
+    (err: unknown) => {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace(`/login?next=/spaces/${spaceId}/pages`);
+        return;
+      }
+      toast.error(err instanceof ApiError ? err.message : "加载失败");
+    },
+    [router, spaceId],
+  );
+
+  const { data, loading, mutate } = useKeyedResource<PagesData>(spaceId, fetchPageData, {
+    onError: handleLoadError,
+  });
+  const pages = useMemo(() => data?.pages ?? [], [data]);
+  const spaceName = data?.spaceName ?? "";
+  const myRole = data?.myRole ?? null;
   const [title, setTitle] = useState("");
   const [parentId, setParentId] = useState("");
   const [creating, setCreating] = useState(false);
@@ -118,33 +152,14 @@ function SpacePagesInner() {
   const editable = canEdit(myRole);
   const treeRows = useMemo(() => buildPageTreeRows(pages), [pages]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  /** Refresh after a write; updates in place (no loading flash). */
+  async function load() {
     try {
-      const [spaceRes, pagesRes, membersRes, meRes] = await Promise.all([
-        api.getSpace(spaceId),
-        api.listPages(spaceId),
-        api.listSpaceMembers(spaceId),
-        api.me(),
-      ]);
-      setSpaceName(spaceRes.space.name);
-      setPages(pagesRes.pages);
-      const mine = membersRes.members.find((m) => m.userId === meRes.user.id);
-      setMyRole(mine?.role ?? null);
+      mutate(await fetchPageData());
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        router.replace(`/login?next=/spaces/${spaceId}/pages`);
-        return;
-      }
-      toast.error(err instanceof ApiError ? err.message : "加载失败");
-    } finally {
-      setLoading(false);
+      handleLoadError(err);
     }
-  }, [router, spaceId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  }
 
   async function onCreate(e: FormEvent) {
     e.preventDefault();

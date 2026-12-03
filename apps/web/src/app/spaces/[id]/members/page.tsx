@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, Suspense, useCallback, useEffect, useState } from "react";
+import { FormEvent, Suspense, useCallback, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ApiError } from "@kb/api-client";
 import type { PublicUser, SpaceMemberListItem, SpaceRole } from "@kb/shared";
@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/message-toast";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { useKeyedResource } from "@/hooks/use-keyed-resource";
 
 type RemoveTarget = {
   userId: string;
@@ -53,16 +54,49 @@ export default function SpaceMembersPage() {
   );
 }
 
+type MembersData = {
+  me: PublicUser;
+  spaceName: string;
+  members: SpaceMemberListItem[];
+};
+
 function SpaceMembersInner() {
   const params = useParams<{ id: string }>();
   const spaceId = params.id;
   const router = useRouter();
 
-  const [members, setMembers] = useState<SpaceMemberListItem[]>([]);
-  const [me, setMe] = useState<PublicUser | null>(null);
-  const [spaceName, setSpaceName] = useState("");
-  const [loading, setLoading] = useState(true);
   const [loadBlocked, setLoadBlocked] = useState("");
+
+  const fetchMembersData = useCallback(async (): Promise<MembersData> => {
+    const [meRes, spaceRes, membersRes] = await Promise.all([
+      api.me(),
+      api.getSpace(spaceId),
+      api.listSpaceMembers(spaceId),
+    ]);
+    return { me: meRes.user, spaceName: spaceRes.space.name, members: membersRes.members };
+  }, [spaceId]);
+
+  const handleLoadError = useCallback(
+    (err: unknown) => {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace(`/login?next=/spaces/${spaceId}/members`);
+        return;
+      }
+      if (err instanceof ApiError && err.status === 404) {
+        setLoadBlocked("空间不存在或你不是成员");
+        return;
+      }
+      toast.error(err instanceof ApiError ? err.message : "加载失败");
+    },
+    [router, spaceId],
+  );
+
+  const { data, loading, mutate } = useKeyedResource<MembersData>(spaceId, fetchMembersData, {
+    onError: handleLoadError,
+  });
+  const members = data?.members ?? [];
+  const me = data?.me ?? null;
+  const spaceName = data?.spaceName ?? "";
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<SpaceRole>("viewer");
   const [adding, setAdding] = useState(false);
@@ -77,36 +111,15 @@ function SpaceMembersInner() {
   /** Last admin cannot leave; hide the control instead of letting them hit 409. */
   const canLeave = Boolean(myMembership) && !isSoleAdmin;
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setLoadBlocked("");
+  /** Refresh after a write; updates in place (no loading flash). */
+  async function load() {
     try {
-      const [meRes, spaceRes, membersRes] = await Promise.all([
-        api.me(),
-        api.getSpace(spaceId),
-        api.listSpaceMembers(spaceId),
-      ]);
-      setMe(meRes.user);
-      setSpaceName(spaceRes.space.name);
-      setMembers(membersRes.members);
+      mutate(await fetchMembersData());
+      setLoadBlocked("");
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        router.replace(`/login?next=/spaces/${spaceId}/members`);
-        return;
-      }
-      if (err instanceof ApiError && err.status === 404) {
-        setLoadBlocked("空间不存在或你不是成员");
-        return;
-      }
-      toast.error(err instanceof ApiError ? err.message : "加载失败");
-    } finally {
-      setLoading(false);
+      handleLoadError(err);
     }
-  }, [router, spaceId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  }
 
   async function onAdd(e: FormEvent) {
     e.preventDefault();

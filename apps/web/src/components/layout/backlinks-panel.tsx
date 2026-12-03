@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { ApiError } from "@kb/api-client";
 import type { BacklinkItem } from "@kb/shared";
 
 import { useOptionalWorkspace } from "@/components/layout/workspace-context";
 import { toast } from "@/components/ui/message-toast";
+import { useKeyedResource } from "@/hooks/use-keyed-resource";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -21,37 +21,17 @@ export function BacklinksPanel({
 }: BacklinksPanelProps) {
   const workspace = useOptionalWorkspace();
   const pageId = workspace?.activePageId ?? null;
-  const [items, setItems] = useState<BacklinkItem[]>([]);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (!active || !pageId) {
-      setItems([]);
-      setLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    setLoading(true);
-    void (async () => {
-      try {
-        const res = await api.listBacklinks(pageId);
-        if (!cancelled) setItems(res.backlinks);
-      } catch (err) {
-        if (cancelled) return;
-        setItems([]);
+  const { data, loading } = useKeyedResource<BacklinkItem[]>(
+    active && pageId ? pageId : null,
+    async (id) => (await api.listBacklinks(id)).backlinks,
+    {
+      onError: (err) =>
         toast.error(
           err instanceof ApiError ? err.message || "加载反向链接失败" : "加载反向链接失败",
-        );
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [active, pageId]);
+        ),
+    },
+  );
+  const items = data ?? [];
 
   if (!workspace) {
     return (

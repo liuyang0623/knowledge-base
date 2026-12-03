@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import type { PageSummary } from "@kb/shared";
 import {
@@ -54,7 +54,6 @@ export function MobileShell() {
   const [query, setQuery] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [movingPage, setMovingPage] = useState<PageSummary | null>(null);
-  const prevActivePageIdRef = useRef<string | null>(null);
 
   const live = Boolean(workspace);
   const trimmedQuery = query.trim();
@@ -71,19 +70,13 @@ export function MobileShell() {
 
   // Deep link / external selection: promote to detail when activePageId appears or changes.
   // User "back to list" keeps activePageId — do not force detail while id is unchanged.
-  useEffect(() => {
-    const id = workspace?.activePageId ?? null;
-    const prev = prevActivePageIdRef.current;
-    prevActivePageIdRef.current = id;
-
-    if (!id) {
-      setView("list");
-      return;
-    }
-    if (prev !== id) {
-      setView("detail");
-    }
-  }, [workspace?.activePageId]);
+  // Adjust state during render (starts at null so an initial deep link opens detail).
+  const activeId = workspace?.activePageId ?? null;
+  const [seenActiveId, setSeenActiveId] = useState<string | null>(null);
+  if (activeId !== seenActiveId) {
+    setSeenActiveId(activeId);
+    setView(activeId ? "detail" : "list");
+  }
 
   const openLivePage = (id: string) => {
     workspace?.selectPage(id);

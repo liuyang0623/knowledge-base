@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "@kb/api-client";
 import type { JSONContent } from "@kb/editor";
 import { api } from "@/lib/api";
@@ -64,16 +64,27 @@ export function usePageAutosave({
   debounceMs = 800,
   onSaved,
 }: UsePageAutosaveOptions) {
-  const [status, setStatus] = useState<AutosaveStatus>("idle");
+  // Status is tagged with the page it belongs to; switching page or disabling derives
+  // "idle" (no setState in effects), and late callbacks from an old page are ignored.
+  const [statusState, setStatusState] = useState<{
+    pageId: string | null;
+    status: AutosaveStatus;
+  }>({ pageId: null, status: "idle" });
+  const status: AutosaveStatus =
+    enabled && statusState.pageId === pageId ? statusState.status : "idle";
+
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pageIdRef = useRef(pageId);
   const enabledRef = useRef(enabled);
   const onSavedRef = useRef(onSaved);
   const ctrlRef = useRef<Controller | null>(null);
 
-  pageIdRef.current = pageId;
-  enabledRef.current = enabled;
-  onSavedRef.current = onSaved;
+  // Written after commit (not during render); layout effects run before the effects below.
+  useLayoutEffect(() => {
+    pageIdRef.current = pageId;
+    enabledRef.current = enabled;
+    onSavedRef.current = onSaved;
+  });
 
   const clearTimer = useCallback(() => {
     if (timerRef.current) {
@@ -85,10 +96,12 @@ export function usePageAutosave({
   // One controller per pageId so in-flight drain cannot write another page's draft.
   useEffect(() => {
     const activeId = pageId;
-    const ctrl = createController(setStatus, onSavedRef);
+    const ctrl = createController(
+      (next) => setStatusState({ pageId: activeId, status: next }),
+      onSavedRef,
+    );
     ctrl.setEnabled(enabledRef.current);
     ctrlRef.current = ctrl;
-    setStatus("idle");
 
     return () => {
       clearTimer();
@@ -105,10 +118,8 @@ export function usePageAutosave({
     const ctrl = ctrlRef.current;
     if (!ctrl) return;
     ctrl.setEnabled(enabled);
-    if (!enabled) {
-      clearTimer();
-      setStatus("idle");
-    }
+    // Status reads as "idle" while disabled (derived above).
+    if (!enabled) clearTimer();
   }, [enabled, clearTimer, pageId]);
 
   const schedule = useCallback(() => {

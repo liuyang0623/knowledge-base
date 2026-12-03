@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { FormEvent, useState } from "react";
 import { ApiError } from "@kb/api-client";
 import type { SpaceListItem } from "@kb/shared";
 import { api } from "@/lib/api";
@@ -11,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/message-toast";
+import { useKeyedResource } from "@/hooks/use-keyed-resource";
 
 function slugify(name: string): string {
   return name
@@ -21,10 +21,24 @@ function slugify(name: string): string {
     .slice(0, 64);
 }
 
+function handleLoadError(err: unknown) {
+  if (err instanceof ApiError && err.status === 401) {
+    // Hard nav: Capacitor WebView 上 client replace 偶发不生效
+    window.location.replace("/login?next=/spaces");
+    return;
+  }
+  toast.error(err instanceof ApiError ? err.message : "加载失败");
+}
+
+const fetchSpaces = async () => (await api.listSpaces()).spaces;
+
 export default function SpacesPage() {
-  const router = useRouter();
-  const [spaces, setSpaces] = useState<SpaceListItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const {
+    data,
+    loading,
+    mutate: setSpaces,
+  } = useKeyedResource<SpaceListItem[]>("spaces", fetchSpaces, { onError: handleLoadError });
+  const spaces = data ?? [];
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
@@ -36,26 +50,14 @@ export default function SpacesPage() {
   const [archiveTarget, setArchiveTarget] = useState<SpaceListItem | null>(null);
   const [archiving, setArchiving] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  /** Refresh after a write; updates the list in place (no loading flash). */
+  async function load() {
     try {
-      const res = await api.listSpaces();
-      setSpaces(res.spaces);
+      setSpaces(await fetchSpaces());
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        // Hard nav: Capacitor WebView 上 client replace 偶发不生效
-        window.location.replace("/login?next=/spaces");
-        return;
-      }
-      toast.error(err instanceof ApiError ? err.message : "加载失败");
-    } finally {
-      setLoading(false);
+      handleLoadError(err);
     }
-  }, [router]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  }
 
   async function onCreate(e: FormEvent) {
     e.preventDefault();

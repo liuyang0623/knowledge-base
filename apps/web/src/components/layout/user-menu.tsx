@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -9,6 +9,7 @@ import type { PublicUser } from "@kb/shared";
 import { Bell, LogIn, LogOut, UserRound } from "lucide-react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { useIsClient } from "@/hooks/use-is-client";
 import { api } from "@/lib/api";
 import { ME_UPDATED_EVENT } from "@/lib/profile";
 import { initialOf } from "@/lib/user-initial";
@@ -30,14 +31,10 @@ export function UserMenu({ className, align = "end" }: UserMenuProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState<PanelCoords | null>(null);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useIsClient();
   const [user, setUser] = useState<PublicUser | null>(null);
   const [authed, setAuthed] = useState(false);
   const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -77,7 +74,7 @@ export function UserMenu({ className, align = "end" }: UserMenuProps) {
     return () => window.removeEventListener(ME_UPDATED_EVENT, onMeUpdated);
   }, []);
 
-  function updateCoords() {
+  const updateCoords = useCallback(() => {
     const el = triggerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
@@ -85,16 +82,19 @@ export function UserMenu({ className, align = "end" }: UserMenuProps) {
     let left = align === "end" ? rect.right - width : rect.left;
     left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
     setCoords({ top: rect.bottom + PANEL_GAP, left });
-  }
+  }, [align]);
 
-  useLayoutEffect(() => {
-    if (!open) {
-      setCoords(null);
+  /** Position in the click handler, not in an effect (react-hooks/set-state-in-effect). */
+  function toggleOpen() {
+    if (open) {
+      setOpen(false);
       return;
     }
     updateCoords();
-  }, [open, align]);
+    setOpen(true);
+  }
 
+  // While open: close on outside click / Escape, follow the trigger on resize / scroll.
   useEffect(() => {
     if (!open) return;
 
@@ -120,7 +120,7 @@ export function UserMenu({ className, align = "end" }: UserMenuProps) {
       window.removeEventListener("resize", onReposition);
       window.removeEventListener("scroll", onReposition, true);
     };
-  }, [open, align]);
+  }, [open, updateCoords]);
 
   async function onLogout() {
     setOpen(false);
@@ -207,7 +207,7 @@ export function UserMenu({ className, align = "end" }: UserMenuProps) {
         aria-label="用户菜单"
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggleOpen}
       >
         <Avatar size="sm">
           {authed && user?.avatarUrl ? (

@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -77,6 +78,13 @@ type WorkspaceProviderProps = {
   children: ReactNode;
 };
 
+type SpaceData = {
+  spaceName: string;
+  pages: PageSummary[];
+  members: SpaceMemberListItem[];
+  role: SpaceRole | null;
+};
+
 export function WorkspaceProvider({ spaceId, children }: WorkspaceProviderProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -86,20 +94,42 @@ export function WorkspaceProvider({ spaceId, children }: WorkspaceProviderProps)
   const [role, setRole] = useState<SpaceRole | null>(null);
   const [pages, setPages] = useState<PageSummary[]>([]);
   const [members, setMembers] = useState<SpaceMemberListItem[]>([]);
-  const [activePageId, setActivePageId] = useState<string | null>(pageFromUrl);
-  const [activePage, setActivePage] = useState<PageDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  /** Space whose load has finished (success or error); `loading` is derived from it. */
+  const [loadedSpaceId, setLoadedSpaceId] = useState<string | null>(null);
+  /**
+   * Optimistic selection until `?page=` catches up (`{ id: null }` = no page), so the
+   * tree highlight and detail fetch react on click instead of after the navigation.
+   */
+  const [pendingSelection, setPendingSelection] = useState<{ id: string | null } | null>(
+    null,
+  );
+  /** Last loaded detail; kept while the next selection loads (no empty flash). */
+  const [loadedPage, setLoadedPage] = useState<PageDetail | null>(null);
   const [creating, setCreating] = useState(false);
   const [moving, setMoving] = useState(false);
   const [editorEpoch, setEditorEpoch] = useState(0);
 
+  const loading = loadedSpaceId !== spaceId;
   const canEdit = role === "admin" || role === "editor";
 
-  // Keep latest list / URL helpers in refs so detail fetch does not re-run on them.
+  // Selection is derived from the URL and the page list (no effect that copies it into state).
+  const urlActivePageId = useMemo(() => {
+    if (loading) return pageFromUrl;
+    if (pageFromUrl && pages.some((p) => p.id === pageFromUrl)) return pageFromUrl;
+    return firstPageId(pages);
+  }, [loading, pageFromUrl, pages]);
+
+  // URL caught up with the optimistic selection → drop it (adjust state during render).
+  if (pendingSelection && pendingSelection.id === pageFromUrl) {
+    setPendingSelection(null);
+  }
+
+  const activePageId = pendingSelection ? pendingSelection.id : urlActivePageId;
+  const activePage = activePageId ? loadedPage : null;
+
+  // Latest list / URL helpers for callbacks and the detail effect, written after commit.
   const pagesRef = useRef(pages);
-  pagesRef.current = pages;
   const pageFromUrlRef = useRef(pageFromUrl);
-  pageFromUrlRef.current = pageFromUrl;
 
   const syncUrl = useCallback(
     (nextPageId: string | null) => {
@@ -118,28 +148,39 @@ export function WorkspaceProvider({ spaceId, children }: WorkspaceProviderProps)
     [router, spaceId],
   );
   const syncUrlRef = useRef(syncUrl);
-  syncUrlRef.current = syncUrl;
 
-  const loadList = useCallback(async () => {
+  useLayoutEffect(() => {
+    pagesRef.current = pages;
+    pageFromUrlRef.current = pageFromUrl;
+    syncUrlRef.current = syncUrl;
+  });
+
+  /** Fetch only; callers apply the result (keeps setState out of effect bodies). */
+  const fetchSpaceData = useCallback(async (): Promise<SpaceData> => {
     const [spaceRes, pagesRes, membersRes, meRes] = await Promise.all([
       api.getSpace(spaceId),
       api.listPages(spaceId),
       api.listSpaceMembers(spaceId),
       api.me(),
     ]);
-    setSpaceName(spaceRes.space.name);
-    setPages(pagesRes.pages);
-    setMembers(membersRes.members);
     const mine = membersRes.members.find((m) => m.userId === meRes.user.id);
-    setRole(mine?.role ?? null);
-    return pagesRes.pages;
+    return {
+      spaceName: spaceRes.space.name,
+      pages: pagesRes.pages,
+      members: membersRes.members,
+      role: mine?.role ?? null,
+    };
   }, [spaceId]);
 
-  const reload = useCallback(async () => {
-    setLoading(true);
-    try {
-      await loadList();
-    } catch (err) {
+  const applySpaceData = useCallback((data: SpaceData) => {
+    setSpaceName(data.spaceName);
+    setPages(data.pages);
+    setMembers(data.members);
+    setRole(data.role);
+  }, []);
+
+  const handleLoadError = useCallback(
+    (err: unknown) => {
       if (err instanceof ApiError && err.status === 401) {
         router.replace(`/login?next=${encodeURIComponent(`/spaces/${spaceId}`)}`);
         return;
@@ -150,44 +191,48 @@ export function WorkspaceProvider({ spaceId, children }: WorkspaceProviderProps)
         return;
       }
       toast.error(err instanceof ApiError ? err.message : "加载失败");
-    } finally {
-      setLoading(false);
-    }
-  }, [loadList, router, spaceId]);
+    },
+    [router, spaceId],
+  );
 
+  // Load (and reload when the space changes). State is only set once the request settles.
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    let cancelled = false;
+    fetchSpaceData()
+      .then((data) => {
+        if (!cancelled) applySpaceData(data);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) handleLoadError(err);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadedSpaceId(spaceId);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchSpaceData, applySpaceData, handleLoadError, spaceId]);
 
-  // Resolve selection when list / URL changes
+  /** Refresh in place (no loading state). */
+  const reload = useCallback(async () => {
+    try {
+      applySpaceData(await fetchSpaceData());
+    } catch (err) {
+      handleLoadError(err);
+    }
+  }, [applySpaceData, fetchSpaceData, handleLoadError]);
+
+  // Keep the URL in line with the resolved selection (side effects only: toast + navigate).
   useEffect(() => {
-    if (loading) return;
-    const preferred = pageFromUrl;
-    const fallback = firstPageId(pages);
-    const next =
-      preferred && pages.some((p) => p.id === preferred)
-        ? preferred
-        : fallback;
-
-    setActivePageId((prev) => (prev === next ? prev : next));
-
-    if (preferred && preferred !== next) {
-      toast.error("页面不存在或已删除");
-      syncUrl(next);
-      return;
-    }
-    if (!preferred && next) {
-      syncUrl(next);
-    }
-  }, [loading, pageFromUrl, pages, syncUrl]);
+    if (loading || pendingSelection) return;
+    if (pageFromUrl === urlActivePageId) return;
+    if (pageFromUrl) toast.error("页面不存在或已删除");
+    syncUrl(urlActivePageId);
+  }, [loading, pendingSelection, pageFromUrl, urlActivePageId, syncUrl]);
 
   // Load detail only when the selected page id changes (not when list/URL helpers churn).
   useEffect(() => {
-    if (loading) return;
-    if (!activePageId) {
-      setActivePage(null);
-      return;
-    }
+    if (loading || !activePageId) return;
     // Soft-deleted / unknown ids: selection effect redirects — never hit GET (avoids
     // 404 spam + uncaught ApiError when opening a page that still chips a dead link).
     if (!pagesRef.current.some((p) => p.id === activePageId)) {
@@ -212,15 +257,16 @@ export function WorkspaceProvider({ spaceId, children }: WorkspaceProviderProps)
     void (async () => {
       try {
         const page = await promise;
-        if (!cancelled) setActivePage(page);
+        if (!cancelled) setLoadedPage(page);
       } catch (err) {
         if (cancelled) return;
         if (err instanceof ApiError && err.status === 404) {
           toast.error("页面不存在或已删除");
-          const next = firstPageId(
-            pagesRef.current.filter((p) => p.id !== id),
-          );
-          setActivePageId(next);
+          // Drop the vanished page so the fallback cannot pick it again.
+          const remaining = pagesRef.current.filter((p) => p.id !== id);
+          setPages(remaining);
+          const next = firstPageId(remaining);
+          setPendingSelection({ id: next });
           syncUrlRef.current(next);
           return;
         }
@@ -238,7 +284,7 @@ export function WorkspaceProvider({ spaceId, children }: WorkspaceProviderProps)
         toast.error("页面不存在或已删除");
         return;
       }
-      setActivePageId(pageId);
+      setPendingSelection({ id: pageId });
       syncUrl(pageId);
     },
     [syncUrl],
@@ -251,10 +297,9 @@ export function WorkspaceProvider({ spaceId, children }: WorkspaceProviderProps)
       setCreating(true);
       try {
         const res = await api.createPage(spaceId, { title: trimmed });
-        const list = await loadList();
-        setPages(list);
-        setActivePageId(res.page.id);
-        setActivePage(res.page);
+        applySpaceData(await fetchSpaceData());
+        setPendingSelection({ id: res.page.id });
+        setLoadedPage(res.page);
         syncUrl(res.page.id);
         toast.success("已创建页面");
       } catch (err) {
@@ -268,7 +313,7 @@ export function WorkspaceProvider({ spaceId, children }: WorkspaceProviderProps)
         setCreating(false);
       }
     },
-    [loadList, spaceId, syncUrl],
+    [applySpaceData, fetchSpaceData, spaceId, syncUrl],
   );
 
   const movePage = useCallback(
@@ -276,7 +321,7 @@ export function WorkspaceProvider({ spaceId, children }: WorkspaceProviderProps)
       setMoving(true);
       try {
         await api.movePage(pageId, { parentId, ...(index !== undefined ? { index } : {}) });
-        setPages(await loadList());
+        applySpaceData(await fetchSpaceData());
       } catch (err) {
         if (err instanceof ApiError && err.status === 403) {
           toast.error("没有编辑权限（需要 editor 或 admin）");
@@ -288,11 +333,12 @@ export function WorkspaceProvider({ spaceId, children }: WorkspaceProviderProps)
         setMoving(false);
       }
     },
-    [loadList],
+    [applySpaceData, fetchSpaceData],
   );
+
   const applyLocalPagePatch = useCallback(
     (patch: { title?: string; contentJson?: unknown }) => {
-      setActivePage((prev) => {
+      setLoadedPage((prev) => {
         if (!prev) return prev;
         return {
           ...prev,
@@ -315,7 +361,7 @@ export function WorkspaceProvider({ spaceId, children }: WorkspaceProviderProps)
   );
 
   const applyRestoredPage = useCallback((page: PageDetail) => {
-    setActivePage(page);
+    setLoadedPage(page);
     setPages((list) =>
       list.map((p) =>
         p.id === page.id

@@ -10,6 +10,7 @@ import { useOptionalWorkspace } from "@/components/layout/workspace-context";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/message-toast";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { useKeyedResource } from "@/hooks/use-keyed-resource";
 import { api } from "@/lib/api";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
@@ -207,11 +208,29 @@ function CommentComposer({
 export function CommentsPanel({ active = true, className }: CommentsPanelProps) {
   const workspace = useOptionalWorkspace();
   const pageId = workspace?.activePageId ?? null;
-  const [threads, setThreads] = useState<CommentThread[]>([]);
-  const [loading, setLoading] = useState(false);
+  const threadsKey = active && pageId ? pageId : null;
+  const {
+    data: threadData,
+    loading,
+    mutate: mutateThreads,
+  } = useKeyedResource<CommentThread[]>(
+    threadsKey,
+    async (id) => (await api.listPageComments(id)).comments,
+    {
+      onError: (err) =>
+        toast.error(err instanceof ApiError ? err.message || "加载评论失败" : "加载评论失败"),
+    },
+  );
+  const threads = threadData ?? [];
   const [rootBody, setRootBody] = useState("");
   const [rootMentions, setRootMentions] = useState<string[]>([]);
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
+  // Close the reply box when switching page or hiding the panel (adjust state during render).
+  const [replyScope, setReplyScope] = useState(threadsKey);
+  if (replyScope !== threadsKey) {
+    setReplyScope(threadsKey);
+    setReplyingTo(null);
+  }
   const [replyBody, setReplyBody] = useState("");
   const [replyMentions, setReplyMentions] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -248,37 +267,11 @@ export function CommentsPanel({ active = true, className }: CommentsPanelProps) 
     };
   }, []);
 
+  /** Refresh after a write; replaces the list for the current page without a loading flash. */
   async function reload(targetPageId: string) {
     const res = await api.listPageComments(targetPageId);
-    setThreads(res.comments);
+    mutateThreads(res.comments);
   }
-
-  useEffect(() => {
-    if (!active || !pageId) {
-      setThreads([]);
-      setLoading(false);
-      setReplyingTo(null);
-      return;
-    }
-
-    let cancelled = false;
-    setLoading(true);
-    void (async () => {
-      try {
-        await reload(pageId);
-      } catch (err) {
-        if (cancelled) return;
-        setThreads([]);
-        toast.error(err instanceof ApiError ? err.message || "加载评论失败" : "加载评论失败");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [active, pageId]);
 
   async function submitRoot() {
     if (!pageId || !rootBody.trim() || submitting) return;

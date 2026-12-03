@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Bell } from "lucide-react";
@@ -11,6 +11,7 @@ import { useOptionalWorkspace } from "@/components/layout/workspace-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/message-toast";
+import { useIsClient } from "@/hooks/use-is-client";
 import { api } from "@/lib/api";
 import {
   markNotificationReadQuietly,
@@ -20,6 +21,22 @@ import { cn } from "@/lib/utils";
 
 const PANEL_WIDTH = 320;
 const PANEL_GAP = 6;
+
+type UnreadResult = { count: number; authed: boolean | null };
+
+/** Unread count; never throws. `authed: null` = unknown (non-401 error, keep current state). */
+async function fetchUnread(): Promise<UnreadResult> {
+  try {
+    const res = await api.unreadNotificationCount();
+    return { count: res.count, authed: true };
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      return { count: 0, authed: false };
+    }
+    // Soft-fail on mount; don't toast spam before session is ready.
+    return { count: 0, authed: null };
+  }
+}
 
 function formatBadge(count: number): string {
   return count > 99 ? "99+" : String(count);
@@ -47,13 +64,9 @@ export function NotificationsMenu({
   const [items, setItems] = useState<PublicNotification[]>([]);
   const [listLoading, setListLoading] = useState(false);
   const [authed, setAuthed] = useState(true);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useIsClient();
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  function updateCoords() {
+  const updateCoords = useCallback(() => {
     const el = triggerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
@@ -63,22 +76,15 @@ export function NotificationsMenu({
     left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
     const top = rect.bottom + PANEL_GAP;
     setCoords({ top, left });
+  }, [align]);
+
+  function applyUnread(result: UnreadResult) {
+    setUnread(result.count);
+    if (result.authed !== null) setAuthed(result.authed);
   }
 
   async function refreshUnread() {
-    try {
-      const res = await api.unreadNotificationCount();
-      setUnread(res.count);
-      setAuthed(true);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        setAuthed(false);
-        setUnread(0);
-        return;
-      }
-      // Soft-fail on mount; don't toast spam before session is ready.
-      setUnread(0);
-    }
+    applyUnread(await fetchUnread());
   }
 
   async function loadList() {
@@ -102,23 +108,32 @@ export function NotificationsMenu({
     }
   }
 
+  // Badge on mount; state is only set after the request resolves.
   useEffect(() => {
-    void refreshUnread();
+    let cancelled = false;
+    void fetchUnread().then((result) => {
+      if (!cancelled) applyUnread(result);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  useLayoutEffect(() => {
-    if (!open) {
-      setCoords(null);
+  /** Open: position + load in the click handler, not in an effect (react-hooks/set-state-in-effect). */
+  function toggleOpen() {
+    if (open) {
+      setOpen(false);
       return;
     }
     updateCoords();
-  }, [open, align]);
-
-  useEffect(() => {
-    if (!open) return;
-
+    setOpen(true);
     void loadList();
     void refreshUnread();
+  }
+
+  // While open: close on outside click / Escape, follow the trigger on resize / scroll.
+  useEffect(() => {
+    if (!open) return;
 
     function onDocPointer(e: MouseEvent) {
       const target = e.target as Node;
@@ -142,7 +157,7 @@ export function NotificationsMenu({
       window.removeEventListener("resize", onReposition);
       window.removeEventListener("scroll", onReposition, true);
     };
-  }, [open, align]);
+  }, [open, updateCoords]);
 
   async function onMarkAll() {
     try {
@@ -281,7 +296,7 @@ export function NotificationsMenu({
         aria-label="通知"
         aria-expanded={open}
         aria-haspopup="dialog"
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggleOpen}
       >
         <Bell className="size-4" />
         {unread > 0 ? (

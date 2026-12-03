@@ -126,9 +126,13 @@ export function PageBodyEditor({
     triggerPageLinkSuggest(ed);
   };
 
-  useEffect(() => {
+  // Re-sync the title input when the page or its saved title changes
+  // (adjust state during render instead of an effect; same behavior as before).
+  const [titleSource, setTitleSource] = useState({ pageId, title });
+  if (titleSource.pageId !== pageId || titleSource.title !== title) {
+    setTitleSource({ pageId, title });
     setDraftTitle(title);
-  }, [pageId, title]);
+  }
 
   // Reset baseline when switching pages (same render supplies that page's contentJson).
   useEffect(() => {

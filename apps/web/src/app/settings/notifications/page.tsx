@@ -1,42 +1,36 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError } from "@kb/api-client";
 import type { PublicNotificationPreferences } from "@kb/shared";
 
 import { toast } from "@/components/ui/message-toast";
+import { useKeyedResource } from "@/hooks/use-keyed-resource";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 export default function NotificationSettingsPage() {
   const router = useRouter();
-  const [prefs, setPrefs] = useState<PublicNotificationPreferences | null>(
-    null,
+  const {
+    data: prefs,
+    loading,
+    mutate: setPrefs,
+  } = useKeyedResource<PublicNotificationPreferences>(
+    "notification-preferences",
+    async () => (await api.getNotificationPreferences()).preferences,
+    {
+      onError: (err) => {
+        if (err instanceof ApiError && err.status === 401) {
+          router.replace("/login?next=/settings/notifications");
+          return;
+        }
+        toast.error(err instanceof ApiError ? err.message : "加载失败");
+      },
+    },
   );
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await api.getNotificationPreferences();
-      setPrefs(res.preferences);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        router.replace("/login?next=/settings/notifications");
-        return;
-      }
-      toast.error(err instanceof ApiError ? err.message : "加载失败");
-    } finally {
-      setLoading(false);
-    }
-  }, [router]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   async function setEmailEnabled(email: boolean) {
     if (!prefs || saving || prefs.email === email) return;

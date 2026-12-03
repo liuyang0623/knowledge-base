@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ApiError } from "@kb/api-client";
 import type { PageVersionDetail, PageVersionSummary } from "@kb/shared";
 
@@ -18,6 +18,7 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "@/components/ui/message-toast";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { useKeyedResource } from "@/hooks/use-keyed-resource";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -29,8 +30,6 @@ type VersionsPanelProps = {
 export function VersionsPanel({ active = true, className }: VersionsPanelProps) {
   const workspace = useOptionalWorkspace();
   const pageId = workspace?.activePageId ?? null;
-  const [items, setItems] = useState<PageVersionSummary[]>([]);
-  const [loading, setLoading] = useState(false);
   const [listEpoch, setListEpoch] = useState(0);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -38,32 +37,16 @@ export function VersionsPanel({ active = true, className }: VersionsPanelProps) 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [restoring, setRestoring] = useState(false);
 
-  useEffect(() => {
-    if (!active || !pageId) {
-      setItems([]);
-      setLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    setLoading(true);
-    void (async () => {
-      try {
-        const res = await api.listPageVersions(pageId);
-        if (!cancelled) setItems(res.versions);
-      } catch (err) {
-        if (cancelled) return;
-        setItems([]);
-        toast.error(err instanceof ApiError ? err.message || "加载版本失败" : "加载版本失败");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [active, pageId, listEpoch]);
+  // Epoch in the key: bumping it after a restore refetches the list.
+  const { data, loading } = useKeyedResource<PageVersionSummary[]>(
+    active && pageId ? `${pageId}:${listEpoch}` : null,
+    async () => (await api.listPageVersions(pageId!)).versions,
+    {
+      onError: (err) =>
+        toast.error(err instanceof ApiError ? err.message || "加载版本失败" : "加载版本失败"),
+    },
+  );
+  const items = data ?? [];
 
   const openPreview = async (versionId: string) => {
     if (!pageId) return;

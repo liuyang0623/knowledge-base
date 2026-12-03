@@ -104,6 +104,8 @@ export function SpaceSearchBox({
                   <button
                     type="button"
                     role="option"
+                    // No keyboard highlight in this list, so no option is "selected".
+                    aria-selected={false}
                     className="flex w-full flex-col gap-0.5 px-3 py-2 text-left hover:bg-muted/80"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => pick(hit)}

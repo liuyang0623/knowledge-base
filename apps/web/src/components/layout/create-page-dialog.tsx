@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -27,10 +27,12 @@ export function CreatePageDialog({
   onSubmit,
 }: CreatePageDialogProps) {
   const [title, setTitle] = useState("");
-
-  useEffect(() => {
+  // Clear the input each time the dialog opens (adjust state during render, not in an effect).
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
     if (open) setTitle("");
-  }, [open]);
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
