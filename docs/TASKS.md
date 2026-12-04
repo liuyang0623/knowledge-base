@@ -130,7 +130,7 @@
 | T-101 | 版本列表 + 只读预览 | P0 | T-100 | done | `page-versions-ui` | F-VER-02/03 |
 | T-102 | 回滚：历史内容写入并产生新版本 | P0 | T-101 | done | `page-version-rollback` | F-VER-04 |
 | T-103 | 版本保留策略（如最近 50） | P2 | T-100 | **done** | `page-version-retention`（已归档 2026-12-03） | F-VER-05 |
-| T-110 | Web Push（可选，P1；建立设备表、投递记录、推送队列，T-200/T-201 复用） | P1 | T-80、T-81 | **done** | `notification-web-push`（待归档） | F-NTF-04 |
+| T-110 | Web Push（可选，P1；建立设备表、投递记录、推送队列，T-200/T-201 复用） | P1 | T-80、T-81 | **done** | `notification-web-push`（已归档 2026-12-04） | F-NTF-04 |
 
 **并行组**：
 - 通知骨架 T-80→83 ∥ 版本 T-100→102（T-100 仅需 T-30）

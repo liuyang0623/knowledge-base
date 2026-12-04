@@ -29,7 +29,7 @@
 | API | `API_HOST` `API_PORT` `CORS_ORIGIN` `WEB_ORIGIN` | 回调与 CORS |
 | Session | `SESSION_SECRET` `SESSION_COOKIE_NAME` `SESSION_TTL_DAYS` `COOKIE_SECURE` `COOKIE_DOMAIN` | 生产必须换 `SESSION_SECRET`；`COOKIE_SECURE=true`；`COOKIE_DOMAIN` 仅共父域时设置 |
 | 邮件 | `AUTH_EMAIL_DRIVER` `SMTP_*` | 本地可用 `log`；生产 `smtp` |
-| Web Push | `VAPID_PUBLIC_KEY` `VAPID_PRIVATE_KEY` `VAPID_SUBJECT` `NOTIFICATION_PUSH_DISABLED` | T-110；`npx web-push generate-vapid-keys` 生成；留空则浏览器通知不可用；公钥经 `GET /push/config` 下发，换密钥无需重建 Web |
+| Web Push | `VAPID_PUBLIC_KEY` `VAPID_PRIVATE_KEY` `VAPID_SUBJECT` `NOTIFICATION_PUSH_DISABLED` | T-110；`npx web-push generate-vapid-keys` 生成；**写入 `services/api/.env`**（API 与推送工人都读这里，根 `.env` 不会被加载）；留空则浏览器通知不可用；公钥经 `GET /push/config` 下发，换密钥无需重建 Web |
 | GitHub | `GITHUB_CLIENT_ID` `GITHUB_CLIENT_SECRET` `GITHUB_CALLBACK_URL` | 空则 OAuth 返回 503；壳内非 localhost Web 源优先用邮箱密码登录（见 §1.4） |
 | 对象存储 | `S3_*`（含 `S3_MAX_UPLOAD_BYTES`、TTL） | **T-40 上传必填**；缺省或不可达 → API `503 STORAGE_UNAVAILABLE` |
 | Web | `NEXT_PUBLIC_API_URL` | **开发期必须留空**，走 Next rewrite 同源 `/api`（三端 Cookie 基线） |

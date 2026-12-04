@@ -23,4 +23,4 @@
 ## 5. 文档与验证
 - [x] 5.1 `.env.example`：`VAPID_PUBLIC_KEY`、`VAPID_PRIVATE_KEY`、`VAPID_SUBJECT` 占位与生成命令；`docs/OPS.md`：推送工人、VAPID、HTTPS；`docs/TECH_DESIGN.md` 新增 §4.9c；`docs/SECURITY.md`：endpoint 白名单（SSRF）与设备字段不外泄；`docs/TASKS.md`：T-110 状态，T-200 依赖改为 T-110；`docs/PRD.md` F-NTF-04
 - [x] 5.2 跑 lint、typecheck、全部测试、build
-- [ ] 5.3 手动冒烟（Chrome，`http://localhost:3000`）：配置 VAPID 并启动推送工人 → 设置页开启浏览器通知并允许 → 另一账号在评论中 @ 自己 → 切到其他标签页时收到系统通知 → 点击打开对应页面 → 关闭开关后再被 @ 不再推送 → 再开启后登出，再被 @ 不推送
+- [x] 5.3 手动冒烟（Chrome，`http://localhost:3000`）：配置 VAPID 并启动推送工人 → 设置页开启浏览器通知并允许 → 另一账号在评论中 @ 自己 → 切到其他标签页时收到系统通知 → 点击打开对应页面 → 关闭开关后再被 @ 不再推送 → 再开启后登出，再被 @ 不推送

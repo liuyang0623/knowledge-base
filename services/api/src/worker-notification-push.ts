@@ -1,8 +1,16 @@
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { Worker } from "bullmq";
 import { createRedisConnection } from "./lib/notification-email-queue.js";
 import { processNotificationPushJob } from "./lib/push/deliver.js";
 import { NOTIFICATION_PUSH_QUEUE, type NotificationPushJobData } from "./lib/push/queue.js";
 import { config } from "./lib/config.js";
+
+// Load services/api/.env before the checks below. Without this, env only arrives when
+// Prisma first connects, so the VAPID check ran too early and always warned.
+// Existing process env wins (loadEnvFile does not override).
+const envFile = fileURLToPath(new URL("../.env", import.meta.url));
+if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 const redis = createRedisConnection();
 if (!redis) {
@@ -10,7 +18,9 @@ if (!redis) {
   process.exit(1);
 }
 if (!config.vapid.configured) {
-  console.warn("[notification-push] VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY unset; jobs will be skipped");
+  console.warn(
+    `[notification-push] VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY unset in ${envFile}; jobs will be skipped`,
+  );
 }
 const connection = redis;
 
