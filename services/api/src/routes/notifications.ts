@@ -69,7 +69,7 @@ export const notificationsRoutes: FastifyPluginAsync = async (app) => {
         );
       }
 
-      if (body.email === undefined && body.inApp === undefined) {
+      if (body.email === undefined && body.inApp === undefined && body.webPush === undefined) {
         throw new AppError(
           "VALIDATION_ERROR",
           "No preference fields to update",
@@ -87,6 +87,7 @@ export const notificationsRoutes: FastifyPluginAsync = async (app) => {
             data: {
               inApp: true,
               ...(body.email !== undefined ? { email: body.email } : {}),
+              ...(body.webPush !== undefined ? { webPush: body.webPush } : {}),
             },
           })
         : await prisma.notificationPreference.create({
@@ -94,7 +95,7 @@ export const notificationsRoutes: FastifyPluginAsync = async (app) => {
               userId: user.id,
               inApp: true,
               email: body.email ?? true,
-              webPush: false,
+              webPush: body.webPush ?? false,
               appPush: false,
             },
           });

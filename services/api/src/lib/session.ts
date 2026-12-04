@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
-import type { User } from "@prisma/client";
+import type { Session, User } from "@prisma/client";
 import { prisma } from "./prisma.js";
 import { config } from "./config.js";
 import { randomToken, sha256 } from "./crypto.js";
@@ -65,6 +65,31 @@ export async function resolveUserFromRequest(
   }
 
   return session.user;
+}
+
+/**
+ * Like `requireUser`, but also returns the session row (push devices bind to it, T-110).
+ * Expired sessions are deleted and rejected, same as `resolveUserFromRequest`.
+ */
+export async function requireSession(
+  request: FastifyRequest,
+): Promise<{ user: User; session: Session }> {
+  const token = request.cookies[config.sessionCookieName];
+  const session = token
+    ? await prisma.session.findUnique({
+        where: { tokenHash: sha256(token) },
+        include: { user: true },
+      })
+    : null;
+  if (!session) {
+    throw new AppError("UNAUTHORIZED", "Authentication required", 401);
+  }
+  if (session.expiresAt.getTime() <= Date.now()) {
+    await prisma.session.delete({ where: { id: session.id } }).catch(() => undefined);
+    throw new AppError("UNAUTHORIZED", "Authentication required", 401);
+  }
+  const { user, ...row } = session;
+  return { user, session: row };
 }
 
 export async function requireUser(request: FastifyRequest): Promise<User> {

@@ -19,10 +19,40 @@ export function createRedisConnection(): IORedis | null {
   });
 }
 
+/**
+ * Producer connection used inside HTTP requests (email + push enqueue). Unlike the
+ * worker connection it fails fast when Redis is unreachable, so a comment request
+ * never waits on Redis (BullMQ: producers should not use `maxRetriesPerRequest: null`).
+ */
 export function getSharedRedisConnection(): IORedis | null {
   if (sharedConnection) return sharedConnection;
-  sharedConnection = createRedisConnection();
+  const url = config.redisUrl;
+  if (!url) return null;
+  sharedConnection = new IORedis(url, {
+    maxRetriesPerRequest: 1,
+    enableOfflineQueue: false,
+    connectTimeout: 2000,
+  });
+  // Errors surface on the failing command; keep the client from crashing the process.
+  sharedConnection.on("error", () => undefined);
   return sharedConnection;
+}
+
+/** Upper bound for one enqueue inside a request; the job is idempotent if it lands late. */
+export const ENQUEUE_TIMEOUT_MS = 2000;
+
+export async function withEnqueueTimeout<T>(p: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("enqueue timed out")), ENQUEUE_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function getNotificationEmailQueue(): Queue<NotificationEmailJobData> | null {
@@ -38,6 +68,9 @@ export function getNotificationEmailQueue(): Queue<NotificationEmailJobData> | n
         removeOnFail: 5000,
       },
     });
+    // Connection errors surface on add() (logged by the caller); without a listener
+    // BullMQ prints every reconnect failure.
+    queue.on("error", () => undefined);
   }
   return queue;
 }
@@ -80,11 +113,13 @@ export async function enqueueNotificationEmail(
   }
 
   try {
-    await q.add(
-      "send",
-      { notificationId },
-      // BullMQ custom jobId must not contain ':'
-      { jobId: `email-${notificationId}` },
+    await withEnqueueTimeout(
+      q.add(
+        "send",
+        { notificationId },
+        // BullMQ custom jobId must not contain ':'
+        { jobId: `email-${notificationId}` },
+      ),
     );
     return true;
   } catch (err) {

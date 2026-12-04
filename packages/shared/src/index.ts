@@ -6,6 +6,7 @@ export * from "./schemas/search";
 export * from "./schemas/notification";
 export * from "./schemas/comment";
 export * from "./schemas/profile";
+export * from "./schemas/push";
 export * from "./types";
 export * from "./redirect";
 export * from "./constants";

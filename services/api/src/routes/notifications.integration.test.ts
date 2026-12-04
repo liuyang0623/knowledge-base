@@ -238,6 +238,24 @@ describe.runIf(hasDb)("notifications integration", () => {
     expect(get2.json().preferences.email).toBe(false);
     expect(get2.json().preferences.inApp).toBe(true);
 
+    // T-110: toggling webPush leaves email untouched.
+    const pushOn = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/notifications/preferences",
+      headers: { cookie: cookieA },
+      payload: { webPush: true },
+    });
+    expect(pushOn.statusCode).toBe(200);
+    expect(pushOn.json().preferences).toMatchObject({ webPush: true, email: false, inApp: true });
+    const pushOff = await app.inject({
+      method: "PATCH",
+      url: "/api/v1/notifications/preferences",
+      headers: { cookie: cookieA },
+      payload: { webPush: false },
+    });
+    expect(pushOff.statusCode).toBe(200);
+    expect(pushOff.json().preferences).toMatchObject({ webPush: false, email: false });
+
     const unauth = await app.inject({
       method: "GET",
       url: "/api/v1/notifications/preferences",

@@ -19,6 +19,7 @@
     "dev:ios": "pnpm --filter @kb/mobile dev:ios",
     "dev:android": "pnpm --filter @kb/mobile dev:android",
     "dev:worker:notification-email": "pnpm --filter @kb/api run worker:notification-email",
+    "dev:worker:notification-push": "pnpm --filter @kb/api run worker:notification-push",
     "build": "pnpm -r --filter @kb/shared --filter @kb/api-client --filter @kb/ui --filter @kb/editor --filter @kb/api --filter @kb/web run build",
     "lint": "pnpm -r --if-present run lint",
     "typecheck": "pnpm -r --if-present run typecheck",
