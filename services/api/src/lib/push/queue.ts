@@ -1,5 +1,5 @@
 import { Queue } from "bullmq";
-import { getSharedRedisConnection } from "../notification-email-queue.js";
+import { getSharedRedisConnection, withEnqueueTimeout } from "../notification-email-queue.js";
 
 export const NOTIFICATION_PUSH_QUEUE = "notification-push";
 
@@ -20,6 +20,9 @@ export function getNotificationPushQueue(): Queue<NotificationPushJobData> | nul
         removeOnFail: 5000,
       },
     });
+    // Connection errors surface on add() (logged by the caller); without a listener
+    // BullMQ prints every reconnect failure.
+    queue.on("error", () => undefined);
   }
   return queue;
 }
@@ -39,7 +42,9 @@ export async function enqueueNotificationPushJob(notificationId: string): Promis
   const q = getNotificationPushQueue();
   if (!q) return false;
   try {
-    await q.add("send", { notificationId }, { jobId: `push-${notificationId}` });
+    await withEnqueueTimeout(
+      q.add("send", { notificationId }, { jobId: `push-${notificationId}` }),
+    );
     return true;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

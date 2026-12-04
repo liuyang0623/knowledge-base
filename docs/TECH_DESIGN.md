@@ -307,12 +307,13 @@ Web 管理：`/spaces/[id]/pages` 列表/新建/发布切换/软删（ConfirmDia
 - API（需登录，仅本人）：
   - `GET /push/config` → `{ webPush: { vapidPublicKey } | null }`（未配置 VAPID 为 null）
   - `POST /push/devices` `{ platform:"web", provider:"webpush", token, keys:{p256dh,auth} }` → 201 `{ device }`；按 `(provider, token)` upsert，同订阅换账号改绑到当前用户与会话
-  - `GET /push/devices` → `{ devices }`；`DELETE /push/devices/:id` → 204；他人或不存在 → 404
+  - `GET /push/devices` → `{ devices }`（含 `currentSession`：是否绑定本次请求的会话；Web 判断「本浏览器已开启」需为 true，否则提示「在此浏览器开启」重新注册以改绑到新会话）；`DELETE /push/devices/:id` → 204；他人或不存在 → 404
   - 响应**从不**返回 `token` / `keys`
 - endpoint 校验（`@kb/shared` `isAllowedPushEndpoint`）：仅 https、无端口与账号密码；主机 ∈ `fcm.googleapis.com`、`updates.push.services.mozilla.com`、`web.push.apple.com` 或 `*.notify.windows.com`
 - 偏好 `webPush`：用户级总开关（无行=false）；`PATCH /notifications/preferences` 接受 `webPush`
 - 扇出：`createNotification` → `fanOutNotification`（邮件 4.9b + 推送）；推送门控 = 未设 `NOTIFICATION_PUSH_DISABLED` ∧ type ∈ `{mention, comment_reply}` ∧ VAPID 已配置 ∧ `webPush` ∧ 有可用设备；入队 BullMQ `notification-push`（`jobId=push-<id>`），失败只打日志
-- 工人：`worker:notification-push`；发送前重读偏好与设备；会话已过期 → 删除设备记 `skipped/session_expired`；404/410 → 停用设备记 `skipped/invalid_subscription`；429/5xx/网络 → 抛错由 BullMQ 重试，重试时跳过已 `sent` 设备；其他 4xx → `failed` 不重试
+- 入队在请求内执行：生产者 Redis 连接 `maxRetriesPerRequest: 1`、`enableOfflineQueue: false`，单次入队上限 2 秒（邮件同）；工人连接保持无限重连
+- 工人：`worker:notification-push`；发送前重读偏好与设备；每台设备在事务内 `SELECT … FOR UPDATE` 锁行后重读归属（同一用户、未停用）、会话有效期与密钥再发送，改绑（注册 upsert）与登出（级联删除）需等发送结束；已改绑记 `skipped/device_changed`；单次发送超时 10 秒（走可重试分支）；会话已过期 → 删除设备记 `skipped/session_expired`；404/410 → 停用设备记 `skipped/invalid_subscription`；429/5xx/网络 → 抛错由 BullMQ 重试，重试时跳过已 `sent` 设备；其他 4xx → `failed` 不重试
 - 内容：`{ title, body:「页面标题≤40」+摘要≤60, href: notificationDeepLink, tag: page:{pageId} }`
 - Web：`public/sw.js`（`push` / `notificationclick` 同源校验 / `pushsubscriptionchange` 重新注册；无 fetch 拦截）；`/settings/notifications`「浏览器通知」开关 +「在此浏览器开启」；Capacitor 壳、无 Push API、权限 denied、未配置时显示原因并禁用
 

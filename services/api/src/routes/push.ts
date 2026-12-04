@@ -9,8 +9,9 @@ import { requireSession, requireUser } from "../lib/session.js";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Endpoint and keys can push to the browser: never leave the server (T-110). */
-function toPublicPushDevice(row: PushDevice): PublicPushDevice {
+function toPublicPushDevice(row: PushDevice, currentSessionId: string): PublicPushDevice {
   return {
+    currentSession: row.sessionId === currentSessionId,
     id: row.id,
     platform: row.platform,
     provider: row.provider,
@@ -64,16 +65,16 @@ export async function pushRoutes(app: FastifyInstance) {
         disabledAt: null,
       },
     });
-    return reply.status(201).send({ device: toPublicPushDevice(device) });
+    return reply.status(201).send({ device: toPublicPushDevice(device, session.id) });
   });
 
   app.get("/push/devices", async (request) => {
-    const user = await requireUser(request);
+    const { user, session } = await requireSession(request);
     const rows = await prisma.pushDevice.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
     });
-    return { devices: rows.map(toPublicPushDevice) };
+    return { devices: rows.map((row) => toPublicPushDevice(row, session.id)) };
   });
 
   app.delete<{ Params: { id: string } }>("/push/devices/:id", async (request, reply) => {

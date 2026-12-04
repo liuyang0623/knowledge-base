@@ -88,11 +88,19 @@ export async function subscribeThisBrowser(vapidPublicKey: string): Promise<Publ
   if (permission !== "granted") throw new PushPermissionDeniedError();
 
   const reg = await registration();
+  const serverKey = base64UrlToUint8Array(vapidPublicKey);
   let sub = await reg.pushManager.getSubscription();
+  if (sub && !sameKey(sub.options.applicationServerKey, serverKey)) {
+    // Server rotated its VAPID keys: the old subscription only accepts pushes signed
+    // with the old key, so drop it (and its device row) and subscribe again.
+    await sub.unsubscribe().catch(() => false);
+    await deleteStoredDevice();
+    sub = null;
+  }
   if (!sub) {
     sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: base64UrlToUint8Array(vapidPublicKey),
+      applicationServerKey: serverKey,
     });
   }
   const json = sub.toJSON();
@@ -109,11 +117,15 @@ export async function subscribeThisBrowser(vapidPublicKey: string): Promise<Publ
   return device;
 }
 
-/** Unsubscribe this browser and delete its device row (404 = already gone). */
-export async function unsubscribeThisBrowser(): Promise<void> {
+function sameKey(current: ArrayBuffer | null, expected: Uint8Array): boolean {
+  if (!current) return false;
+  const a = new Uint8Array(current);
+  return a.length === expected.length && a.every((b, i) => b === expected[i]);
+}
+
+/** Delete the device row registered from this browser (404 = already gone). */
+async function deleteStoredDevice(): Promise<void> {
   const id = storedDeviceId();
-  const sub = await currentSubscription().catch(() => null);
-  await sub?.unsubscribe().catch(() => false);
   if (id) {
     try {
       await api.deletePushDevice(id);
@@ -124,11 +136,22 @@ export async function unsubscribeThisBrowser(): Promise<void> {
   storeDeviceId(null);
 }
 
-/** Subscribed here *and* the stored device id is an active device of the current user. */
+/** Unsubscribe this browser and delete its device row. */
+export async function unsubscribeThisBrowser(): Promise<void> {
+  const sub = await currentSubscription().catch(() => null);
+  await sub?.unsubscribe().catch(() => false);
+  await deleteStoredDevice();
+}
+
+/**
+ * Subscribed here *and* the stored device id is an active device bound to the current
+ * login session. A device left on an expired session is skipped by the worker, so it
+ * counts as "not subscribed" and the page offers to re-register (which re-binds it).
+ */
 export async function isThisBrowserSubscribed(devices: PublicPushDevice[]): Promise<boolean> {
   const id = storedDeviceId();
   if (!id) return false;
   const sub = await currentSubscription().catch(() => null);
   if (!sub) return false;
-  return devices.some((d) => d.id === id && !d.disabled);
+  return devices.some((d) => d.id === id && !d.disabled && d.currentSession);
 }

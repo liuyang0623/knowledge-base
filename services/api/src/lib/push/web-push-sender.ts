@@ -5,6 +5,8 @@ import type { PushMessage, PushSender, PushSendResult } from "./sender.js";
 
 /** Keep queued messages for a day if the browser is offline. */
 const TTL_SEC = 24 * 60 * 60;
+/** Per-request socket timeout; a timeout lands in the retryable "network" branch. */
+export const SEND_TIMEOUT_MS = 10_000;
 
 function parseKeys(raw: unknown): { p256dh: string; auth: string } | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -32,6 +34,9 @@ export function createWebPushSender(): PushSender {
           JSON.stringify(message),
           {
             TTL: TTL_SEC,
+            // TTL only controls how long the push service keeps the message; without a
+            // socket timeout a silent connection would hold a worker slot forever.
+            timeout: SEND_TIMEOUT_MS,
             vapidDetails: {
               subject: vapid.subject,
               publicKey: vapid.publicKey,

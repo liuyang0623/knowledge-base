@@ -61,6 +61,11 @@ export type PublicPushDevice = {
   createdAt: string;
   lastSeenAt: string;
   disabled: boolean;
+  /**
+   * Bound to the session making this request. A device left on an old (e.g. expired)
+   * session of the same browser is not pushed to; re-registering re-binds it.
+   */
+  currentSession: boolean;
 };
 
 /** `GET /push/config`: null when the server has no VAPID keys. */

@@ -44,13 +44,17 @@ class MemorySender implements PushSender {
   configured = true;
   calls: Array<{ token: string; message: PushMessage }> = [];
   results = new Map<string, PushSendResult>();
+  /** Runs before a send (e.g. to simulate a concurrent re-bind). */
+  beforeSend: ((device: PushDevice) => Promise<void>) | null = null;
   async send(device: PushDevice, message: PushMessage): Promise<PushSendResult> {
+    await this.beforeSend?.(device);
     this.calls.push({ token: device.token, message });
     return this.results.get(device.token) ?? { ok: true };
   }
   reset() {
     this.calls = [];
     this.results.clear();
+    this.beforeSend = null;
   }
 }
 
@@ -64,13 +68,21 @@ describe.runIf(hasDb)("push delivery integration (T-110)", () => {
   const token2 = `https://updates.push.services.mozilla.com/wpush/v2/d2-${stamp}`;
   let app: Awaited<ReturnType<typeof buildServer>>;
   let authorCookie = "";
-  let targetCookie1 = "";
-  let targetCookie2 = "";
+  let targetCookie = "";
+  let authorId = "";
   let targetId = "";
+  /** Two login sessions of the target = two browsers. */
+  let session1Id = "";
+  let session2Id = "";
   let spaceId = "";
   let pageId = "";
   const sender = new MemorySender();
   let enqueued: string[] = [];
+
+  const captureEnqueue = async (id: string) => {
+    enqueued.push(id);
+    return true;
+  };
 
   const login = async (email: string) => {
     const res = await app.inject({
@@ -97,13 +109,18 @@ describe.runIf(hasDb)("push delivery integration (T-110)", () => {
     const res = await app.inject({
       method: "PATCH",
       url: "/api/v1/notifications/preferences",
-      headers: { cookie: targetCookie1 },
+      headers: { cookie: targetCookie },
       payload: { webPush },
     });
     expect(res.statusCode).toBe(200);
   };
 
-  /** Author @-mentions the target in a new root comment. */
+  const deviceOf = (token: string) =>
+    prisma.pushDevice.findUniqueOrThrow({
+      where: { provider_token: { provider: "webpush", token } },
+    });
+
+  /** Author @-mentions the target in a new root comment; returns the response. */
   const mentionTarget = async (text = "请看一下") => {
     const res = await app.inject({
       method: "POST",
@@ -115,32 +132,30 @@ describe.runIf(hasDb)("push delivery integration (T-110)", () => {
     return res;
   };
 
-  const latestMentionId = async () => {
-    const n = await prisma.notification.findFirstOrThrow({
-      where: { userId: targetId, type: "mention" },
-      orderBy: { createdAt: "desc" },
-    });
-    return n.id;
-  };
+  /** Mention notification created directly (no HTTP); goes through the same fan-out. */
+  const createMention = async (title = "提及") =>
+    (
+      await createNotification({
+        userId: targetId,
+        type: "mention",
+        title,
+        payload: { spaceId, pageId },
+      })
+    ).id;
 
   beforeAll(async () => {
     process.env.AUTH_EMAIL_DRIVER = "log";
     process.env.NOTIFICATION_EMAIL_DISABLED = "1";
     delete process.env.NOTIFICATION_PUSH_DISABLED;
     setPushSenderForTests(sender);
-    setPushEnqueueForTests(async (id) => {
-      enqueued.push(id);
-      return true;
-    });
     app = await buildServer();
     await app.ready();
 
-    await ensureUser(authorEmail, password, "Author");
-    const target = await ensureUser(targetEmail, password, "Target");
-    targetId = target.id;
+    authorId = (await ensureUser(authorEmail, password, "Author")).id;
+    targetId = (await ensureUser(targetEmail, password, "Target")).id;
     authorCookie = await login(authorEmail);
-    targetCookie1 = await login(targetEmail);
-    targetCookie2 = await login(targetEmail);
+    targetCookie = await login(targetEmail);
+    const targetCookie2 = await login(targetEmail);
 
     const space = await app.inject({
       method: "POST",
@@ -166,24 +181,50 @@ describe.runIf(hasDb)("push delivery integration (T-110)", () => {
     expect(page.statusCode).toBe(201);
     pageId = page.json().page.id;
 
-    await register(targetCookie1, token1);
+    // Register through the API once to learn the two session ids.
+    await register(targetCookie, token1);
     await register(targetCookie2, token2);
+    session1Id = (await deviceOf(token1)).sessionId;
+    session2Id = (await deviceOf(token2)).sessionId;
+    expect(session1Id).not.toBe(session2Id);
   });
 
-  beforeEach(() => {
+  // Every test starts from the same state, so each can run alone:
+  // webPush on, both sessions valid, exactly two active devices, one per session.
+  beforeEach(async () => {
     sender.reset();
     enqueued = [];
+    setPushEnqueueForTests(captureEnqueue);
+    const future = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await prisma.session.updateMany({
+      where: { id: { in: [session1Id, session2Id] } },
+      data: { expiresAt: future },
+    });
+    await prisma.pushDevice.deleteMany({
+      where: { userId: targetId, token: { notIn: [token1, token2] } },
+    });
+    for (const [token, sessionId] of [
+      [token1, session1Id],
+      [token2, session2Id],
+    ] as const) {
+      const data = { userId: targetId, sessionId, keys: KEYS, disabledAt: null };
+      await prisma.pushDevice.upsert({
+        where: { provider_token: { provider: "webpush", token } },
+        create: { ...data, platform: "web", provider: "webpush", token },
+        update: data,
+      });
+    }
+    await prisma.notificationPreference.upsert({
+      where: { userId: targetId },
+      create: { userId: targetId, inApp: true, email: false, webPush: true },
+      update: { webPush: true },
+    });
   });
 
   afterAll(async () => {
     setPushSenderForTests(null);
     setPushEnqueueForTests(null);
-    const emails = [authorEmail, targetEmail];
-    const users = await prisma.user.findMany({
-      where: { email: { in: emails } },
-      select: { id: true },
-    });
-    const userIds = users.map((u) => u.id);
+    const userIds = [authorId, targetId].filter(Boolean);
     await prisma.notificationDelivery.deleteMany({
       where: { notification: { userId: { in: userIds } } },
     });
@@ -202,16 +243,16 @@ describe.runIf(hasDb)("push delivery integration (T-110)", () => {
     await prisma.$disconnect();
   });
 
-  it("preference off (default): mention is not enqueued", async () => {
+  it("preference off: mention is not enqueued", async () => {
+    await setWebPush(false);
     await mentionTarget();
     expect(enqueued).toEqual([]);
   });
 
   it("mention reaches every device and records sent", async () => {
-    await setWebPush(true);
     await mentionTarget("第一次");
-    const id = await latestMentionId();
-    expect(enqueued).toEqual([id]);
+    expect(enqueued).toHaveLength(1);
+    const id = enqueued[0]!;
 
     const result = await processNotificationPushJob(id, 1);
     expect(result).toEqual({ sent: 2, skipped: 0, failed: 0 });
@@ -239,19 +280,16 @@ describe.runIf(hasDb)("push delivery integration (T-110)", () => {
   });
 
   it("turning the preference off after enqueue stops the send", async () => {
-    await mentionTarget("入队后关闭");
-    const id = await latestMentionId();
+    const id = await createMention("入队后关闭");
     expect(enqueued).toEqual([id]);
     await setWebPush(false);
     const result = await processNotificationPushJob(id, 1);
     expect(result).toEqual({ sent: 0, skipped: 0, failed: 0 });
     expect(sender.calls).toEqual([]);
-    await setWebPush(true);
   });
 
   it("retry skips devices already sent", async () => {
-    await mentionTarget("重试");
-    const id = await latestMentionId();
+    const id = await createMention("重试");
     sender.results.set(token2, {
       ok: false,
       invalidSubscription: false,
@@ -273,8 +311,7 @@ describe.runIf(hasDb)("push delivery integration (T-110)", () => {
   });
 
   it("410 disables the device and later jobs skip it", async () => {
-    await mentionTarget("失效订阅");
-    const id = await latestMentionId();
+    const id = await createMention("失效订阅");
     sender.results.set(token2, {
       ok: false,
       invalidSubscription: true,
@@ -283,9 +320,7 @@ describe.runIf(hasDb)("push delivery integration (T-110)", () => {
     });
     const result = await processNotificationPushJob(id, 1);
     expect(result).toEqual({ sent: 1, skipped: 1, failed: 0 });
-    const dev = await prisma.pushDevice.findUniqueOrThrow({
-      where: { provider_token: { provider: "webpush", token: token2 } },
-    });
+    const dev = await deviceOf(token2);
     expect(dev.disabledAt).not.toBeNull();
     const skipped = await prisma.notificationDelivery.findFirstOrThrow({
       where: { notificationId: id, deviceId: dev.id },
@@ -294,37 +329,53 @@ describe.runIf(hasDb)("push delivery integration (T-110)", () => {
     expect(skipped.reason).toBe("invalid_subscription");
 
     sender.reset();
-    await mentionTarget("再次");
-    const next = await latestMentionId();
+    const next = await createMention("再次");
     await processNotificationPushJob(next, 1);
     expect(sender.calls.map((c) => c.token)).toEqual([token1]);
   });
 
   it("expired session deletes its device without sending", async () => {
-    const dev = await prisma.pushDevice.findUniqueOrThrow({
-      where: { provider_token: { provider: "webpush", token: token1 } },
-    });
+    const dev = await deviceOf(token1);
     await prisma.session.update({
       where: { id: dev.sessionId },
       data: { expiresAt: new Date(Date.now() - 1000) },
     });
-    const n = await createNotification({
-      userId: targetId,
-      type: "mention",
-      title: "过期会话",
-      payload: { spaceId, pageId },
-    });
-    const result = await processNotificationPushJob(n.id, 1);
-    expect(result).toEqual({ sent: 0, skipped: 1, failed: 0 });
-    expect(sender.calls).toEqual([]);
+    const id = await createMention("过期会话");
+    const result = await processNotificationPushJob(id, 1);
+    expect(result).toEqual({ sent: 1, skipped: 1, failed: 0 });
+    expect(sender.calls.map((c) => c.token)).toEqual([token2]);
     expect(await prisma.pushDevice.count({ where: { id: dev.id } })).toBe(0);
+    const reasons = await prisma.notificationDelivery.findMany({
+      where: { notificationId: id, status: "skipped" },
+      select: { reason: true },
+    });
+    expect(reasons).toEqual([{ reason: "session_expired" }]);
+  });
+
+  it("device re-bound to another account mid-job is not sent to", async () => {
+    const authorSession = await prisma.session.findFirstOrThrow({ where: { userId: authorId } });
+    const id = await createMention("改绑竞态");
+    // While the first device is being sent, the other browser's subscription is
+    // registered by another account (what POST /push/devices upsert does).
+    sender.beforeSend = async (device) => {
+      if (sender.calls.length > 0) return;
+      const other = device.token === token1 ? token2 : token1;
+      await prisma.pushDevice.update({
+        where: { provider_token: { provider: "webpush", token: other } },
+        data: { userId: authorId, sessionId: authorSession.id },
+      });
+    };
+    const result = await processNotificationPushJob(id, 1);
+    expect(result).toEqual({ sent: 1, skipped: 1, failed: 0 });
+    expect(sender.calls).toHaveLength(1);
+    const reasons = await prisma.notificationDelivery.findMany({
+      where: { notificationId: id, status: "skipped" },
+      select: { reason: true },
+    });
+    expect(reasons).toEqual([{ reason: "device_changed" }]);
   });
 
   it("comment still returns 201 when the push queue is unavailable", async () => {
-    // Give the target an active device again so the gate reaches the queue.
-    const cookie = await login(targetEmail);
-    await register(cookie, `https://web.push.apple.com/q-${stamp}`);
-
     setPushEnqueueForTests(async () => false);
     const res = await mentionTarget("队列不可用");
     expect(res.json().comment.id).toBeTruthy();
@@ -334,10 +385,5 @@ describe.runIf(hasDb)("push delivery integration (T-110)", () => {
     });
     const res2 = await mentionTarget("队列抛错");
     expect(res2.json().comment.id).toBeTruthy();
-
-    setPushEnqueueForTests(async (id) => {
-      enqueued.push(id);
-      return true;
-    });
   });
 });

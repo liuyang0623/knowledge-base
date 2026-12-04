@@ -59,6 +59,7 @@
 | SSRF 防护 | 订阅 endpoint 由客户端提交、由服务端工人请求，可能被伪造为内网地址。`registerPushDeviceSchema` 只接受 https、无端口、无账号密码，且主机必须是 `fcm.googleapis.com`、`updates.push.services.mozilla.com`、`web.push.apple.com` 或 `*.notify.windows.com`；`web-push` 库不跟随重定向 |
 | 字段不外泄 | `token`（endpoint）与 `keys` 可直接向该浏览器推送，API 响应（注册、列表）只返回 id、平台、UA、时间与停用状态 |
 | 归属 | 设备只能被本人列出与删除，他人 id → 404；同一订阅被另一账号注册时改绑到后者（同浏览器换账号） |
+| 改绑竞态（TOCTOU） | 工人对每台设备锁行后重读归属再发送，改绑需等锁释放；因此 A 的通知内容不会在改绑后发到 B 的浏览器（`push-delivery.integration.test.ts` 覆盖） |
 | 登出 | 设备绑定会话，登出级联删除；工人发送前再检查会话是否过期 |
 | 点击跳转 | Service Worker 只打开与站点同源的 `href`，否则回落 `/` |
 | 残余 | VAPID 私钥泄露可伪造推送（需轮换并让用户重新订阅）；推送内容含页面标题与评论摘要，会显示在系统通知栏 |

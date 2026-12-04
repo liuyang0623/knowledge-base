@@ -4,7 +4,8 @@ import { config } from "../config.js";
 import { prisma } from "../prisma.js";
 import { buildPushMessage } from "./message.js";
 import { enqueueNotificationPushJob } from "./queue.js";
-import { getPushSender } from "./sender.js";
+import { getPushSender, type PushMessage, type PushSender } from "./sender.js";
+import { SEND_TIMEOUT_MS } from "./web-push-sender.js";
 
 type LogLike = {
   error: (obj: unknown, msg?: string) => void;
@@ -18,7 +19,7 @@ const CHANNEL = "web_push";
 function activeWebDevices(userId: string) {
   return prisma.pushDevice.findMany({
     where: { userId, provider: "webpush", disabledAt: null },
-    include: { session: { select: { expiresAt: true } } },
+    select: { id: true },
   });
 }
 
@@ -71,6 +72,60 @@ export async function safeEnqueueNotificationPush(
 
 export class RetryablePushError extends Error {}
 
+type DeviceOutcome =
+  | { kind: "gone" }
+  | { kind: "expired" }
+  | { kind: "sent" }
+  | { kind: "invalid" }
+  | { kind: "failed"; error: string; retryable: boolean };
+
+/**
+ * Send to one device while holding its row lock. Re-binding (register upsert) and
+ * logout (session cascade delete) need the same row, so they wait until the send is
+ * done: ownership, session validity and keys are re-read under the lock and cannot
+ * change between the check and the send.
+ */
+async function sendToLockedDevice(
+  deviceId: string,
+  userId: string,
+  sender: PushSender,
+  message: PushMessage,
+): Promise<DeviceOutcome> {
+  return prisma.$transaction(
+    async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM push_devices
+        WHERE id = ${deviceId}::uuid
+          AND user_id = ${userId}::uuid
+          AND provider = 'webpush'
+          AND disabled_at IS NULL
+        FOR UPDATE`;
+      if (locked.length === 0) return { kind: "gone" };
+
+      const device = await tx.pushDevice.findUnique({
+        where: { id: deviceId },
+        include: { session: { select: { expiresAt: true } } },
+      });
+      if (!device) return { kind: "gone" };
+
+      // Expired sessions linger until reused; never push to a logged-out browser.
+      if (device.session.expiresAt.getTime() <= Date.now()) {
+        await tx.pushDevice.deleteMany({ where: { id: device.id, sessionId: device.sessionId } });
+        return { kind: "expired" };
+      }
+
+      const res = await sender.send(device, message);
+      if (res.ok) return { kind: "sent" };
+      if (res.invalidSubscription) {
+        await tx.pushDevice.update({ where: { id: device.id }, data: { disabledAt: new Date() } });
+        return { kind: "invalid" };
+      }
+      return { kind: "failed", error: res.error, retryable: res.retryable };
+    },
+    { maxWait: 5_000, timeout: SEND_TIMEOUT_MS + 5_000 },
+  );
+}
+
 export type PushJobResult = { sent: number; skipped: number; failed: number };
 
 /**
@@ -114,39 +169,39 @@ export async function processNotificationPushJob(
     : null;
   const message = buildPushMessage(row, page?.title ?? null);
 
-  const record = (deviceId: string, status: string, reason: string | null = null) =>
+  const record = (deviceId: string | null, status: string, reason: string | null = null) =>
     prisma.notificationDelivery.create({
       data: { notificationId, channel: CHANNEL, deviceId, status, reason, attempts: attempt },
     });
 
   let retry = false;
-  const now = Date.now();
   for (const device of devices) {
     if (alreadySent.has(device.id)) continue;
 
-    // Expired sessions linger until reused; never push to a logged-out browser.
-    if (device.session.expiresAt.getTime() <= now) {
-      await record(device.id, "skipped", "session_expired");
-      await prisma.pushDevice.delete({ where: { id: device.id } }).catch(() => undefined);
-      result.skipped += 1;
-      continue;
-    }
-
-    const res = await sender.send(device, message);
-    if (res.ok) {
-      await record(device.id, "sent");
-      result.sent += 1;
-    } else if (res.invalidSubscription) {
-      await prisma.pushDevice.update({
-        where: { id: device.id },
-        data: { disabledAt: new Date() },
-      });
-      await record(device.id, "skipped", "invalid_subscription");
-      result.skipped += 1;
-    } else {
-      await record(device.id, "failed", `error:${res.error}`);
-      result.failed += 1;
-      if (res.retryable) retry = true;
+    const outcome = await sendToLockedDevice(device.id, row.userId, sender, message);
+    switch (outcome.kind) {
+      case "gone":
+        // Re-bound to another account, disabled or removed since the list was read.
+        await record(null, "skipped", "device_changed");
+        result.skipped += 1;
+        break;
+      case "expired":
+        await record(null, "skipped", "session_expired");
+        result.skipped += 1;
+        break;
+      case "sent":
+        await record(device.id, "sent");
+        result.sent += 1;
+        break;
+      case "invalid":
+        await record(device.id, "skipped", "invalid_subscription");
+        result.skipped += 1;
+        break;
+      case "failed":
+        await record(device.id, "failed", `error:${outcome.error}`);
+        result.failed += 1;
+        if (outcome.retryable) retry = true;
+        break;
     }
   }
 

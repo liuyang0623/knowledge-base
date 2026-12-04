@@ -174,10 +174,21 @@ describe.runIf(hasDb)("push devices integration (T-110)", () => {
     expect(res.statusCode).toBe(200);
     const devices = res.json().devices as Array<Record<string, unknown>>;
     expect(devices.map((d) => d.id)).toEqual([deviceAId]);
+    expect(devices[0]!.currentSession).toBe(true);
     expect(devices[0]).not.toHaveProperty("token");
     expect(devices[0]).not.toHaveProperty("keys");
     expect(res.body).not.toContain(tokenA);
     expect(res.body).not.toContain(KEYS.auth);
+
+    // Another login session of the same user (e.g. after the old one expired) sees the
+    // device as not bound to it, so the settings page offers to re-register.
+    const otherSession = await login(emailA);
+    const other = await app.inject({
+      method: "GET",
+      url: "/api/v1/push/devices",
+      headers: { cookie: otherSession },
+    });
+    expect(other.json().devices[0].currentSession).toBe(false);
   });
 
   it("same subscription from another account re-binds the device", async () => {
